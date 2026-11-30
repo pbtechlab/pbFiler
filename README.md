@@ -8,6 +8,10 @@ Builds target **Windows 11 x64** and **macOS 13+ on Apple Silicon (arm64)**. See
 
 [日本語 README](README.ja.md)
 
+Version 0.1.50
+
+Startup update checks are now off by default. Existing preferences are preserved. To enable checks, open Settings → Program → Check for updates on startup.
+
 Version 0.1.49
 
 When a rename, move, or deletion encounters an access conflict, pbFiler shows the name, process ID, and executable path of each app it can identify. Open the executable’s folder or force quit the selected app from the dialog. On Windows, pbFiler searches local subfolders and displays results as it finds them. Ctrl+double-click or Ctrl+Enter opens a folder in a new tab.
@@ -56,7 +60,7 @@ Version 0.1.31 shows recursive folder totals in the normal **Size** column by de
 
 Version 0.1.30 added the optional **Size (all)** column, Desktop/Finder folder handoff on macOS, and guarded local installation that preserves the production signing identity. [Desktop integration setup and behavior](docs/macos-finder-integration.md).
 
-Version 0.1.29 added non-blocking startup update checks through the pbTechLab relay, with a default-on setting and verified same-format installer or portable updates. Native network-share authentication now uses the standard Windows credential prompt for UNC/SMB locations and the standard macOS mount UI for SMB/AFP/NFS addresses; mounted Mac volumes also appear in the drive bar. The settings dialog no longer scrolls past its actual final row or clips controls at the right edge. Network and update failures leave the application usable, while downloaded updates require the reported size and SHA-256 plus applicable platform signature checks. Windows and Mac releases include installers and portable ZIPs with SHA-256 checksums; Mac packages are signed and notarized.
+Version 0.1.29 added non-blocking startup update checks through the pbTechLab relay, with verified same-format installer or portable updates. Native network-share authentication now uses the standard Windows credential prompt for UNC/SMB locations and the standard macOS mount UI for SMB/AFP/NFS addresses; mounted Mac volumes also appear in the drive bar. The settings dialog no longer scrolls past its actual final row or clips controls at the right edge. Network and update failures leave the application usable, while downloaded updates require the reported size and SHA-256 plus applicable platform signature checks. Windows and Mac releases include installers and portable ZIPs with SHA-256 checksums; Mac packages are signed and notarized.
 
 ## Highlights
 
@@ -170,7 +174,7 @@ Choose **Help → Macro Help** to open the bundled reference in your browser. It
 - Windows taskbar recreation after sleep or Explorer reconnection is handled outside the UI backend lock to prevent reentrant window notifications from freezing the app.
 - On Windows, Settings → Program → Default file manager registers pbFiler as the default operation for filesystem folders and drives. Disabling it restores previous registry values; virtual Shell folders retain Explorer's handlers.
 - Settings → Program → Show startup splash screen is enabled by default. The splash appears before the main window, reports actual initialization phases with progress and an estimated remaining time, uses artwork tied to the application version, and is centered in the primary display's usable area. Disable it to retain direct startup without the splash.
-- Settings → Program → Check for updates on startup is enabled by default. After the window opens, pbFiler queries the pbTechLab update relay in the background; an up-to-date result or network failure stays silent and never blocks normal use. Only a newer release prompts with the current and new versions. No leaves the installation unchanged. Yes downloads the matching installer or portable format, verifies its size, SHA-256, and available OS signature, then hands off to a separate updater. Failed portable replacement is rolled back where possible, and user settings are never part of the update payload.
+- Settings → Program → Check for updates on startup is off by default. When enabled, pbFiler opens its window and then queries the pbTechLab update relay in the background; an up-to-date result or network failure stays silent and never blocks normal use. Only a newer release prompts with the current and new versions. No leaves the installation unchanged. Yes downloads the matching installer or portable format, verifies its size, SHA-256, and available OS signature, then hands off to a separate updater. Failed portable replacement is rolled back where possible, and user settings are never part of the update payload.
 - Theme tokens drive pbFiler's `Pal`/`Metrics` globals for the complete main view. The active file is checked once per second and hot-reloaded.
 - The settings dialog exposes light/dark/Ocean themes and system-following appearance, Japanese/English, compact/standard/relaxed density, font size (hard minimum 13 px), pane count, editor command, renderer, key bindings, and mouse gestures.
 - Appearance settings include drag ghost opacity (0–100%, default 85%). On Windows, General settings include mouse wheel speed (25–400%, default 100%). Both offer a slider and numeric input; OK applies and saves the values, and Cancel discards changes.
@@ -205,7 +209,7 @@ ctest --test-dir build -C Release --output-on-failure
 cmake --build build --config Release --target package
 ```
 
-The runnable tree is `build/bin/Release/`. `tools/package_windows.ps1` creates `build/dist/pbFiler-0.1.49-win-x64-setup.exe`; the CPack package target also supports a portable ZIP. Mac packaging creates a signed PKG for Applications. See [packaging instructions](docs/build.md#package).
+The runnable tree is `build/bin/Release/`. `tools/package_windows.ps1` creates `build/dist/pbFiler-0.1.50-win-x64-setup.exe`; the CPack package target also supports a portable ZIP. Mac packaging creates a signed PKG for Applications. See [packaging instructions](docs/build.md#package).
 
 ## Portable layout
 

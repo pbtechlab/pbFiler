@@ -69,6 +69,9 @@ Distribution classify_windows_distribution(const std::filesystem::path &executab
 {
     std::error_code error;
     if (!std::filesystem::is_regular_file(executable, error) || error) return Distribution::Unknown;
+    if (std::filesystem::is_regular_file(executable.parent_path() / ".pbfiler-portable", error))
+        return Distribution::Portable;
+    if (error && error != std::errc::no_such_file_or_directory) return Distribution::Unknown;
     if (!registered_directory) return Distribution::Portable;
     const bool same = std::filesystem::equivalent(executable.parent_path(), *registered_directory, error);
     if (error) return Distribution::Unknown;

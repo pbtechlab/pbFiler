@@ -65,7 +65,7 @@ Settings parse_settings(const json &root)
     if (result.new_item_position != "bottom") result.new_item_position = "sorted";
     result.single_instance = root.value("singleInstance", true);
     result.show_splash_screen = root.value("showSplashScreen", true);
-    result.check_updates_on_startup = root.value("checkUpdatesOnStartup", true);
+    result.check_updates_on_startup = root.value("checkUpdatesOnStartup", result.check_updates_on_startup);
     result.startup_folder_mode = root.value("startupFolderMode", "last_closed");
     if (result.startup_folder_mode != "last_closed" && result.startup_folder_mode != "fixed_folder") {
         result.startup_folder_mode = "last_closed";

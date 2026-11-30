@@ -446,11 +446,11 @@ void test_settings()
     pbfiler::SettingsStore store(preferred, fallback);
     pbfiler::Settings settings;
     check(settings.show_splash_screen, "splash screen must default to on");
-    check(settings.check_updates_on_startup, "update checks must default to on");
+    check(!settings.check_updates_on_startup, "update checks must default to off");
     check(!settings.columns[3].visible && settings.columns[3].id == "size_all",
           "new profiles must opt in to recursive sizes");
     settings.show_splash_screen = false;
-    settings.check_updates_on_startup = false;
+    settings.check_updates_on_startup = true;
     settings.local_folder_sizes = {0, "fast"};
     settings.network_folder_sizes = {300, "standard"};
     settings.font_size = 4;
@@ -500,7 +500,7 @@ void test_settings()
     check(store.save(settings, error), "settings save failed");
     auto loaded = store.load(error);
     check(!loaded.show_splash_screen, "disabled splash screen did not round-trip");
-    check(!loaded.check_updates_on_startup, "disabled update checks did not round-trip");
+    check(loaded.check_updates_on_startup, "enabled update checks did not round-trip");
     check(loaded.local_folder_sizes == settings.local_folder_sizes
           && loaded.network_folder_sizes == settings.network_folder_sizes,
           "folder size scan options did not round-trip");
@@ -584,6 +584,7 @@ void test_settings()
     loaded = store.load(error);
     check(loaded.ghost_opacity == 85 && loaded.scroll_speed == 100,
           "legacy settings did not retain default interaction behavior");
+    check(!loaded.check_updates_on_startup, "missing update setting should default to off");
     check(!loaded.prevent_duplicate_tabs, "legacy settings unexpectedly prevented duplicate tabs");
     check(!loaded.reverse_tab_buttons && !loaded.hide_tab_pin,
           "legacy settings changed tab button placement or visibility");

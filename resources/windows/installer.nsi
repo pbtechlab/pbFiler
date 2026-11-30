@@ -61,6 +61,14 @@ Section "pbFiler"
     !insertmacro CheckAppClosed
     SetOverwrite on
     !include "${INSTALL_FILES}"
+    ${If} ${FileExists} "$INSTDIR\.pbfiler-portable"
+        ClearErrors
+        Delete "$INSTDIR\.pbfiler-portable"
+        ${If} ${Errors}
+            SetErrorLevel 2
+            Abort "Could not remove the portable ZIP marker."
+        ${EndIf}
+    ${EndIf}
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     CreateDirectory "$SMPROGRAMS\pbFiler"
     CreateShortcut "$SMPROGRAMS\pbFiler\pbFiler.lnk" "$INSTDIR\pbFiler.exe"

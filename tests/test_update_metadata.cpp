@@ -101,6 +101,8 @@ int main(int argc, char **argv)
     require(classify_windows_distribution(std::filesystem::path(install) / "pbFiler.exe", install) == Distribution::Installer, "registered installer");
     require(classify_windows_distribution(std::filesystem::path(other) / "pbFiler.exe", install) == Distribution::Portable, "other copy remains portable");
     require(classify_windows_distribution(std::filesystem::path(other) / "pbFiler.exe", std::nullopt) == Distribution::Portable, "unregistered portable");
+    { std::ofstream marker(std::filesystem::path(install) / ".pbfiler-portable"); }
+    require(classify_windows_distribution(std::filesystem::path(install) / "pbFiler.exe", install) == Distribution::Portable, "ZIP unpacked over a registered installation");
     std::filesystem::remove_all(install);
     std::filesystem::remove_all(other);
 #if defined(__APPLE__)

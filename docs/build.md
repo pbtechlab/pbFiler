@@ -172,7 +172,7 @@ The Windows installer uses NSIS 3 (tested with 3.11). Install NSIS, then run fro
 powershell -ExecutionPolicy Bypass -File tools/package_windows.ps1 -BuildDirectory build -OutputDirectory build/dist
 ```
 
-Pass `-Makensis` if `makensis.exe` is installed outside its default location. The script stages only CMake install files and creates `pbFiler-0.1.49-win-x64-setup.exe` and its `.sha256`. Setup runs without elevation, installs in `%LOCALAPPDATA%/Programs/pbFiler` by default, creates Start menu shortcuts, and registers the current-user uninstaller in Windows Settings. Updates retain settings and user files. Uninstall restores folder associations only when commands belong to this installed copy, removes the packaged files, and leaves settings, caches, and user macros intact. Close the installed app before updating or uninstalling. The installer does not enable default-file-manager registration automatically.
+Pass `-Makensis` if `makensis.exe` is installed outside its default location. The script stages only CMake install files and creates `pbFiler-0.1.50-win-x64-setup.exe` and its `.sha256`. Setup runs without elevation, installs in `%LOCALAPPDATA%/Programs/pbFiler` by default, creates Start menu shortcuts, and registers the current-user uninstaller in Windows Settings. Updates retain settings and user files. Uninstall restores folder associations only when commands belong to this installed copy, removes the packaged files, and leaves settings, caches, and user macros intact. Close the installed app before updating or uninstalling. The installer does not enable default-file-manager registration automatically.
 
 A portable Windows ZIP remains available through CPack:
 
@@ -180,10 +180,10 @@ A portable Windows ZIP remains available through CPack:
 cmake --build build --config Release --target package
 ```
 
-For project version 0.1.49, the output is:
+For project version 0.1.50, the output is:
 
 ```text
-build/dist/pbFiler-0.1.49-win-x64.zip
+build/dist/pbFiler-0.1.50-win-x64.zip
 ```
 
 The archive has no enclosing top-level directory and contains a portable runnable tree:
@@ -267,7 +267,7 @@ export PBFILER_NOTARY_PROFILE='your-notary-profile'
 bash tools/package_macos.sh build-mac dist
 ```
 
-The script stages the install, signs the dylib and app with a secure timestamp and Hardened Runtime, and creates an installer signed with Developer ID Installer. The PKG installs only `/Applications/pbFiler.app`; bundle relocation is disabled so another copy is not chosen as an installation target. It requires macOS 13+ arm64, upgrades the app bundle, and leaves user data outside the bundle intact. No installer scripts change default folder associations or user settings. It submits the PKG for notarization, staples and validates the ticket, checks the installer signature and Gatekeeper, and writes `pbFiler-0.1.49-mac-arm64.pkg` with its `.sha256`. Credentials remain in the keychain; no passwords are command-line parameters. Set `PBFILER_SIGN_KEYCHAIN` to use an explicit unlocked keychain. Library validation is disabled only to allow optional user-installed CPython loading; Python is neither bundled nor required. This release is arm64, not Universal. macOS 13 is the configured minimum; actual execution is verified on macOS 26.1 Apple Silicon. Set `PBFILER_PACKAGE_FORMAT=zip` to generate a signed/notarized app ZIP instead. See [platform status](../README.md#platform-status) for manual checks and OS-specific differences.
+The script stages the install, signs the dylib and app with a secure timestamp and Hardened Runtime, and creates an installer signed with Developer ID Installer. The PKG installs only `/Applications/pbFiler.app`; bundle relocation is disabled so another copy is not chosen as an installation target. It requires macOS 13+ arm64, upgrades the app bundle, and leaves user data outside the bundle intact. No installer scripts change default folder associations or user settings. It submits the PKG for notarization, staples and validates the ticket, checks the installer signature and Gatekeeper, and writes `pbFiler-0.1.50-mac-arm64.pkg` with its `.sha256`. Credentials remain in the keychain; no passwords are command-line parameters. Set `PBFILER_SIGN_KEYCHAIN` to use an explicit unlocked keychain. Library validation is disabled only to allow optional user-installed CPython loading; Python is neither bundled nor required. This release is arm64, not Universal. macOS 13 is the configured minimum; actual execution is verified on macOS 26.1 Apple Silicon. Set `PBFILER_PACKAGE_FORMAT=zip` to generate a signed/notarized app ZIP instead. See [platform status](../README.md#platform-status) for manual checks and OS-specific differences.
 
 An explicitly requested signed preview can be produced without notarization credentials:
 
@@ -275,7 +275,7 @@ An explicitly requested signed preview can be produced without notarization cred
 PBFILER_ALLOW_UNNOTARIZED=1 bash tools/package_macos.sh build-mac dist
 ```
 
-This still requires both signing identities for PKG output. It emits `pbFiler-0.1.49-mac-arm64-signed-unnotarized.pkg` and its SHA-256; it does not claim notarization or Gatekeeper approval. Publish this archive as a clearly labelled prerelease. The default packaging path continues to require notarization.
+This still requires both signing identities for PKG output. It emits `pbFiler-0.1.50-mac-arm64-signed-unnotarized.pkg` and its SHA-256; it does not claim notarization or Gatekeeper approval. Publish this archive as a clearly labelled prerelease. The default packaging path continues to require notarization.
 
 ## Performance benchmark
 

@@ -93,7 +93,7 @@ struct Settings {
     int window_y = -1;
     bool single_instance = true;
     bool show_splash_screen = true;
-    bool check_updates_on_startup = true;
+    bool check_updates_on_startup = false;
     std::string startup_folder_mode = "last_closed";
     std::string startup_folder_path;
     std::string startup_tab_mode = "locked";

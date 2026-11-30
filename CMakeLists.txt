@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(pbFiler VERSION 0.1.49 LANGUAGES C CXX)
+project(pbFiler VERSION 0.1.50 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -570,5 +570,6 @@ if(WIN32)
     set(CPACK_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}/dist")
     set(CPACK_PACKAGE_FILE_NAME "pbFiler-${PROJECT_VERSION}-win-x64")
     set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
+    set(CPACK_PRE_BUILD_SCRIPTS "${CMAKE_CURRENT_SOURCE_DIR}/resources/windows/mark_portable.cmake")
     include(CPack)
 endif()
