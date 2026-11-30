@@ -1,0 +1,23 @@
+import { Pal, Metrics } from "theme.slint";
+
+// An input-transparent overlay: hovering the tip never captures the pointer.
+export component BookmarkNameTip inherits Rectangle {
+    in property <string> text;
+    in property <length> available-width: 480px;
+    width: Math.min(root.available-width, Math.max(40px, label.preferred-width + 16px));
+    height: label.preferred-height + 12px;
+    background: Pal.surface;
+    border-width: Metrics.border-width;
+    border-color: Pal.text-muted;
+    border-radius: Metrics.radius / 2;
+    label := Text {
+        x: 8px; y: 6px;
+        width: parent.width - 16px;
+        height: self.preferred-height;
+        text: root.text;
+        wrap: word-wrap;
+        color: Pal.text-primary;
+        font-family: Metrics.font-family;
+        font-size: Metrics.font-size;
+    }
+}

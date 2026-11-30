@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>pbFiler マクロ API</title><style>
+:root {color-scheme: light dark; font: 16px/1.65 system-ui,sans-serif; color: #263342; background: #fafbfc; --line:#a2afbd; --link:#135c8e; --code:#eef2f6}
+* {box-sizing:border-box} body {max-width:78rem;margin:auto;display:grid;grid-template-columns:minmax(13rem,18rem) minmax(0,1fr);gap:3rem;padding:2rem}
+nav {position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow:auto;padding-right:1rem;border-right:1px solid var(--line)}
+nav ul {padding-left:1.15rem;list-style:none} nav>ul {padding-left:0} nav li {margin:.25rem 0}
+h1,h2,h3 {line-height:1.25;scroll-margin-top:1rem} h1 {font-size:2rem} h2 {margin:2.25rem 0 1rem;border-top:1px solid var(--line);padding-top:1.15rem}
+a {color:var(--link);text-underline-offset:.16em} pre {overflow:auto;padding:1rem;border:1px solid var(--line)} pre,code {background:var(--code);border-radius:.22rem}
+code {font-family:ui-monospace,monospace;font-size:.92em;overflow-wrap:anywhere} pre code {overflow-wrap:normal} table {border-collapse:collapse;display:block;overflow:auto} th,td {border:1px solid var(--line);padding:.45rem .6rem;text-align:left}
+@media(prefers-color-scheme:dark){:root {color:#e2e9f0;background:#192029;--line:#73869b;--link:#93d1ff;--code:#27323e}}
+@media(max-width:50rem){body{display:block;padding:1rem}nav{position:static;max-height:16rem;border:1px solid var(--line);padding:.7rem}}
+@media print {body{display:block}nav{display:none}pre{white-space:pre-wrap}}
+</style></head><body><nav aria-label="目次"><strong>目次</strong>
+<ul>
+<li><a href="#マクロの配置と実行">マクロの配置と実行</a></li>
+<li><a href="#ヘッダーメタデータ">ヘッダーメタデータ</a></li>
+<li><a href="#呼び出しと戻り値">呼び出しと戻り値</a></li>
+<li><a href="#value-型とエラー">Value 型とエラー</a></li>
+<li><a href="#呼び出せるオブジェクト">呼び出せるオブジェクト</a><ul>
+<li><a href="#app">App</a></li>
+<li><a href="#pane">Pane</a></li>
+<li><a href="#tab">Tab</a></li>
+<li><a href="#filelist">FileList</a></li>
+<li><a href="#fs">Fs</a></li>
+<li><a href="#ui">UI</a></li>
+<li><a href="#config">Config</a></li>
+<li><a href="#event">Event</a></li>
+</ul>
+</li>
+<li><a href="#予約済みホストインターフェース">予約済みホストインターフェース</a></li>
+<li><a href="#遅延エンジンキャンセル安全性">遅延エンジン、キャンセル、安全性</a></li>
+<li><a href="#python-runtime-の探索">Python runtime の探索</a></li>
+</ul>
+</nav><main>
+<h1 id="pbfiler-マクロ-api">pbFiler マクロ API</h1>
+<p><!-- pbFiler version --><a href="macro-api.html" lang="en" hreflang="en">English version</a></p>
+<p>pbFiler は、信頼済みのローカルマクロを Lua 5.4、QuickJS-NG による JavaScript、または任意の CPython 3.11 以降で実行します。3 言語で現在呼び出せる共通オブジェクトは <code>App</code>、<code>Pane</code>、<code>Tab</code>、<code>FileList</code>、<code>Fs</code>、<code>UI</code>、<code>Config</code>、<code>Event</code> と、呼び出し引数 <code>args</code> です。</p>
+<p>Python では同じ class を補助 namespace <code>pb</code> からも参照できます（例: <code>pb.Tab.active(...)</code>）。メソッド名は以下の言語共通 camelCase のままです。注意が必要な Python の keyword parameter は <code>split_from</code>、<code>destination_pane</code>、<code>destination_index</code>、<code>folders_first</code> と、<code>Config.setActiveTheme</code> の <code>theme</code> です。位置引数呼び出しは 3 言語間で対応を確認しやすい形です。</p>
+<h2 id="マクロの配置と実行">マクロの配置と実行</h2>
+<p>レジストリーは次の場所を再帰走査します。</p>
+<ol>
+<li>同梱マクロの配置先。Windows では <code>pbFiler.exe</code> と同じ場所の <code>macros/</code>、macOS では <code>pbFiler.app/Contents/Resources/macros/</code> です。</li>
+<li>ユーザーデータディレクトリの <code>macros/</code>。Windows では通常 <code>%LOCALAPPDATA%\pbFiler\macros</code>、macOS のポータブル境界では <code>~/Library/Application Support/pbFiler/macros</code> です。</li>
+</ol>
+<p>大文字・小文字を区別せず、<code>.lua</code>、<code>.js</code>、<code>.mjs</code>、<code>.cjs</code>、<code>.py</code>、<code>.pyw</code> を認識します。JavaScript の拡張子は探索時の別名であり、組み込み QuickJS adapter はすべて strict global script として評価します。ESM module loader（<code>import</code>／<code>export</code>）も CommonJS の <code>require</code>／<code>module</code> も提供しません。<strong>マクロ &gt; マクロ</strong> からマネージャーを開き、マクロを選んで実行します。<strong>再スキャン</strong>で両方の場所を更新します。有効な <code>@key</code> はマクロを直接実行します。アプリ標準のキーバインドがマクロより優先され、残る同一ショートカットを同梱マクロとユーザーマクロが宣言した場合はユーザーマクロが優先されます。一度にスケジュールできるファイル操作またはマクロは一つです。</p>
+<p>デスクトップのマクロマネージャーからの実行は 30 秒でタイムアウトします。操作オーバーレイから実行中のマクロをキャンセルできます。完了状態は成功、キャンセル、タイムアウト、失敗として表示し、短いスカラー戻り値は成功通知にも表示します。</p>
+<p>メニュー設定ではマクロごとにショートカット（F1〜F24を含む）と複数方向のマウスジェスチャーを設定できます。キーを記録または入力し、ジェスチャーは矢印や <code>up,right</code> のような方向列で指定します。「適用」で両方を保存、空欄で解除し、保存されたキー指定が存在しない場合は <code>@key</code> を使います。アプリ設定・ネイティブメニュー・他のマクロとの競合は警告して適用を止め、既存の割り当てを保持します。アイコン設定はブックマークと同じMaterial Icon Theme／OpenMoji選択画面と、画像・ICOファイル選択を利用できます。同梱アイコンは絶対パスではなく <code>material:&lt;id&gt;</code> または <code>openmoji:&lt;id&gt;</code> で保持します。</p>
+<h2 id="ヘッダーメタデータ">ヘッダーメタデータ</h2>
+<p>メタデータはファイル先頭のコメントだけのヘッダーへ記述します。最初の空行でもコメントでもない行で解析を終え、最大 256 行または 64 KiB を読みます。未知のタグは無視し、既知タグは最初の空でない値を採用し、その後の空でない重複値または空値は診断として表示します。<code>@name</code> がなければ拡張子を除いたファイル名を使います。</p>
+<table>
+<thead>
+<tr>
+<th>タグ</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>@name</code></td>
+<td>表示名</td>
+</tr>
+<tr>
+<td><code>@menu</code></td>
+<td>レジストリーが保持する論理的な分類／パス。現在のマネージャー表示はフラット一覧</td>
+</tr>
+<tr>
+<td><code>@key</code></td>
+<td>アプリのキーバインドと同じ表記のショートカット</td>
+</tr>
+<tr>
+<td><code>@context-parent</code></td>
+<td>Windows の項目用右クリックメニューに表示する親フォルダーの絶対パス。直下の項目を選んだ場合に表示し、実行時の選択パスの一覧を <code>args.selection</code> に渡します。</td>
+</tr>
+<tr>
+<td><code>@desc</code></td>
+<td>説明</td>
+</tr>
+</tbody>
+</table>
+<p>Lua:</p>
+<pre><code class="language-lua">-- @name 選択パス
+-- @menu Tools/Examples
+-- @key Ctrl+Shift+P
+-- @desc 選択数を表示します。
+</code></pre>
+<p>JavaScript:</p>
+<pre><code class="language-javascript">// @name 選択パス
+// @menu Tools/Examples
+// @key Ctrl+Shift+P
+// @desc 選択数を表示します。
+</code></pre>
+<p>Python:</p>
+<pre><code class="language-python"># @name 選択パス
+# @menu Tools/Examples
+# @key Ctrl+Shift+P
+# @desc 選択数を表示します。
+</code></pre>
+<p>このほか <code>;</code> の行コメントと <code>/* ... */</code> のコメントヘッダーも受理します。解析はテキスト処理だけで、言語 VM の作成や探索は行いません。</p>
+<h2 id="呼び出しと戻り値">呼び出しと戻り値</h2>
+<p>デスクトップのマクロマネージャーから実行すると、<code>args</code> オブジェクトには次の値が入ります。</p>
+<table>
+<thead>
+<tr>
+<th>フィールド</th>
+<th>型</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pane</code></td>
+<td>整数</td>
+<td>フォーカス中のペイン ID（1～4）</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>整数または未設定</td>
+<td>アクティブタブ ID</td>
+</tr>
+<tr>
+<td><code>directory</code></td>
+<td>UTF-8 文字列または未設定</td>
+<td>アクティブタブのフォルダー</td>
+</tr>
+</tbody>
+</table>
+<p>下位のホストはソーステキストまたはファイルを実行できます。エントリーポイントを指定しない場合、Lua は chunk の戻り値、JavaScript は最後に評価した式、Python はグローバル変数 <code>result</code>（代入がなければ null）を返します。プログラムからホストを呼ぶ場合はドット区切りのエントリーポイントも指定できます。ソース読み込み後、その関数へ引数オブジェクト全体を渡し、関数の戻り値を結果とします。デスクトップのマクロマネージャーは現在、エントリーポイントなしでファイルを実行します。</p>
+<pre><code class="language-lua">local pane = args.pane or Pane.focused()
+local tab = pane and Tab.active(pane) or nil
+local paths = tab and FileList.selection(tab) or {}
+UI.toast(string.format(&quot;%d 件選択&quot;, #paths))
+return { count = #paths, paths = paths }
+</code></pre>
+<pre><code class="language-javascript">const pane = args.pane ?? Pane.focused();
+const tab = pane === null ? null : Tab.active(pane);
+const paths = tab === null ? [] : FileList.selection(tab);
+UI.toast(`${paths.length} 件選択`);
+({ count: paths.length, paths });
+</code></pre>
+<pre><code class="language-python">pane = args.get(&quot;pane&quot;) or Pane.focused()
+tab = Tab.active(pane) if pane is not None else None
+paths = FileList.selection(tab) if tab is not None else []
+UI.toast(f&quot;{len(paths)} 件選択&quot;)
+result = {&quot;count&quot;: len(paths), &quot;paths&quot;: paths}
+</code></pre>
+<h2 id="value-型とエラー">Value 型とエラー</h2>
+<p>ホスト境界を通過できる値は null、真偽値、符号付き 64-bit 整数、有限の倍精度浮動小数点、UTF-8 文字列、配列、文字列キーのオブジェクトです。変換の入れ子は 64 階層までです。</p>
+<ul>
+<li>Lua は null を <code>nil</code>、配列を 1 始まりの密な table、オブジェクトを文字列キーの table に変換します。循環、疎な配列、配列キーとオブジェクトキーが混在する table は拒否します。更新系メソッドは成功時に <code>value, nil</code>（値がない場合は <code>true, nil</code>）、サービス失敗時に <code>nil, error</code> を返します。変換や実行そのもののエラーは Lua error になります。</li>
+<li>JavaScript は <code>undefined</code> と <code>null</code> をともに null へ変換します。<code>Number.MAX_SAFE_INTEGER</code> の範囲外の符号付き整数には <code>BigInt</code> を使い、入力 <code>BigInt</code> は符号付き 64-bit に収まる必要があります。循環、非有限数、function、symbol、1,000,000 要素を超える collection は拒否します。更新系 API の失敗は <code>Error</code> を送出します。</li>
+<li>Python は null を <code>None</code>、配列を list（入力では tuple も可）、オブジェクトを文字列キーの dict に変換します。整数は符号付き 64-bit に収まる必要があります。未対応オブジェクトと過度な入れ子は拒否します。更新系 API の失敗は <code>RuntimeError</code> を送出します。</li>
+</ul>
+<p>オブジェクト ID とタブ ID は不透明な非負整数です。ID からパスを推定したり、次回のアプリプロセス用に保存したりしないでください。パスを含む全文字列はオブジェクトモデル境界で UTF-8 です。</p>
+<h2 id="呼び出せるオブジェクト">呼び出せるオブジェクト</h2>
+<p>以下では任意引数を <code>?</code>、値がない結果を null で表します。前述の Lua の違いを除き、更新系メソッドは結果値、値がなければ <code>true</code> を返し、失敗は各言語のエラー機構で通知します。</p>
+<h3 id="app"><code>App</code></h3>
+<table>
+<thead>
+<tr>
+<th>シグネチャ</th>
+<th>戻り値と動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>App.version()</code></td>
+<td>pbFiler のバージョン文字列</td>
+</tr>
+<tr>
+<td><code>App.command(command, arguments?)</code></td>
+<td>アプリコマンドを実行。<code>arguments.pane</code> で対象ペインを指定可能</td>
+</tr>
+<tr>
+<td><code>App.exit()</code></td>
+<td>イベントループ終了を要求して <code>true</code> を返す</td>
+</tr>
+</tbody>
+</table>
+<p>現在のコマンド ID には <code>navigation.back</code>、<code>navigation.forward</code>、<code>navigation.up</code>、<code>selection.up</code>、<code>selection.down</code>、<code>selection.home</code>、<code>selection.end</code>、<code>selection.open</code>、<code>selection.all</code>、<code>bookmark.add</code>、<code>tab.new</code>、<code>tab.close</code> があります。file command は <code>file.context</code>、<code>file.copy</code>、<code>file.cut</code>、<code>file.paste</code>、<code>file.delete</code>、<code>file.new-folder</code>、<code>file.new-file</code>、<code>file.rename</code>、<code>file.bulk-rename</code>、<code>file.search</code>、<code>file.grep</code>、<code>file.properties</code>、<code>file.reveal</code>、<code>file.refresh</code> です。application command は <code>app.theme</code>、<code>app.language</code>、<code>app.settings</code>、<code>app.macros</code>、<code>app.about</code> です。未知の ID は失敗します。</p>
+<h3 id="pane"><code>Pane</code></h3>
+<table>
+<thead>
+<tr>
+<th>シグネチャ</th>
+<th>戻り値と動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Pane.ids()</code></td>
+<td>表示中のペイン ID</td>
+</tr>
+<tr>
+<td><code>Pane.focused()</code></td>
+<td>フォーカス中のペイン ID、なければ null</td>
+</tr>
+<tr>
+<td><code>Pane.create(splitFrom?, split="none")</code></td>
+<td>次のペインを作成して ID を返す。<code>split</code> は <code>none</code>、<code>horizontal</code>、<code>vertical</code></td>
+</tr>
+<tr>
+<td><code>Pane.close(pane)</code></td>
+<td>ペインを閉じる。最低 1 ペインを残し、現在のデスクトップホストは最後の表示ペインだけ終了可能</td>
+</tr>
+<tr>
+<td><code>Pane.focus(pane)</code></td>
+<td>ペインをフォーカスしてアクティブ化</td>
+</tr>
+</tbody>
+</table>
+<p>現在のホストはペイン作成時に標準の 1～4 ペインレイアウトを使います。split hint は将来の任意レイアウトアダプター向けにポータブル API へ残しています。</p>
+<h3 id="tab"><code>Tab</code></h3>
+<table>
+<thead>
+<tr>
+<th>シグネチャ</th>
+<th>戻り値と動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Tab.ids(pane)</code></td>
+<td>ペイン内の順序でタブ ID を返す</td>
+</tr>
+<tr>
+<td><code>Tab.active(pane)</code></td>
+<td>アクティブタブ ID、なければ null</td>
+</tr>
+<tr>
+<td><code>Tab.open(pane, path, activate=true)</code></td>
+<td>既存フォルダーを開き、新しいタブ ID を返す</td>
+</tr>
+<tr>
+<td><code>Tab.close(tab)</code></td>
+<td>タブを閉じる。最後のタブとピン留めタブは保護</td>
+</tr>
+<tr>
+<td><code>Tab.activate(tab)</code></td>
+<td>タブとそのペインをアクティブ化</td>
+</tr>
+<tr>
+<td><code>Tab.move(tab, destinationPane, destinationIndex)</code></td>
+<td>タブを並べ替える。現在のホストでは同一ペインだけ</td>
+</tr>
+<tr>
+<td><code>Tab.path(tab)</code></td>
+<td>現在のフォルダー、なければ null</td>
+</tr>
+<tr>
+<td><code>Tab.navigate(tab, path)</code></td>
+<td>タブを既存フォルダーへ移動</td>
+</tr>
+</tbody>
+</table>
+<p><code>destinationIndex</code> は 0 始まりで、最終有効位置を超える値は末尾へ丸めます。</p>
+<h3 id="filelist"><code>FileList</code></h3>
+<p>同梱の「選択項目のフルパスをコピー」は <code>FileList.selection(tab)</code> を使います。マクロメニューから実行すると、選択したファイルとフォルダーのフルパスが Windows・macOS ともに 1 項目 1 行でクリップボードに入ります。選択が空の場合は直前のコピー内容を保持します。<a href="../macros/copy_selected_full_paths.py">Python の実装</a></p>
+<table>
+<thead>
+<tr>
+<th>シグネチャ</th>
+<th>戻り値と動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FileList.entries(tab)</code></td>
+<td>フィルター適用後の表示項目</td>
+</tr>
+<tr>
+<td><code>FileList.selection(tab)</code></td>
+<td>選択中のパス</td>
+</tr>
+<tr>
+<td><code>FileList.select(tab, paths, replace=true)</code></td>
+<td>一致する表示パスを選択し、選択数を返す</td>
+</tr>
+<tr>
+<td><code>FileList.sort(tab)</code></td>
+<td><code>{column, direction, foldersFirst}</code></td>
+</tr>
+<tr>
+<td><code>FileList.setSort(tab, column, direction="ascending", foldersFirst=true)</code></td>
+<td>並び順を設定</td>
+</tr>
+<tr>
+<td><code>FileList.filter(tab)</code></td>
+<td>現在のフィルター文字列</td>
+</tr>
+<tr>
+<td><code>FileList.setFilter(tab, value)</code></td>
+<td>通常の即時フィルター文法を適用</td>
+</tr>
+</tbody>
+</table>
+<p>列は <code>name</code>、<code>type</code>／<code>extension</code>、<code>size</code>、<code>modified</code>／<code>date</code>、方向は <code>ascending</code>／<code>asc</code> または <code>descending</code>／<code>desc</code> です。現在の表示は常にフォルダー優先のため、互換性のために <code>foldersFirst</code> を受理しますが、この動作を無効にはしません。</p>
+<p>各項目の形は次のとおりです。</p>
+<pre><code class="language-text">{
+  path: string, name: string, extension: string, directory: boolean,
+  size: integer|double, modifiedUnixMs: integer, attributes: object
+}
+</code></pre>
+<p><code>attributes</code> は通常 <code>symlink</code>、<code>hidden</code>、<code>readOnly</code> を持ちます。grep 結果には <code>line</code>、<code>column</code>、<code>excerpt</code> も入ります。</p>
+<h3 id="fs"><code>Fs</code></h3>
+<table>
+<thead>
+<tr>
+<th>シグネチャ</th>
+<th>戻り値と動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Fs.exists(path)</code></td>
+<td>パスが存在するか</td>
+</tr>
+<tr>
+<td><code>Fs.stat(path)</code></td>
+<td>ファイル項目オブジェクト、なければ null</td>
+</tr>
+<tr>
+<td><code>Fs.copy(sources, destination, options?)</code></td>
+<td>シェルコピー。操作結果を返す</td>
+</tr>
+<tr>
+<td><code>Fs.move(sources, destination, options?)</code></td>
+<td>シェル移動。操作結果を返す</td>
+</tr>
+<tr>
+<td><code>Fs.remove(paths, options?)</code></td>
+<td>ごみ箱サービスへ移動</td>
+</tr>
+<tr>
+<td><code>Fs.createDirectory(path)</code></td>
+<td>必要な親フォルダーも作成し、パスを返す</td>
+</tr>
+<tr>
+<td><code>Fs.writeText(path, text, overwrite=false)</code></td>
+<td>UTF-8 バイトを書き、バイト数を返す</td>
+</tr>
+<tr>
+<td><code>Fs.setAttributes(path, attributes?)</code></td>
+<td>対応するポータブル属性を変更</td>
+</tr>
+</tbody>
+</table>
+<p><code>copy</code>／<code>move</code> は <code>options.collision</code> の <code>ask</code>（未指定または未知値の既定）、<code>replace</code>、<code>keepBoth</code>／<code>keep-both</code>、<code>skip</code> を認識します。成功時の結果には <code>succeeded</code>、<code>failed</code>、<code>skipped</code>、<code>total</code>、<code>cancelled</code>、取得できた場合は <code>completedBytes</code> と <code>totalBytes</code> が入ります。キャンセルまたは 1 件でも失敗した場合は部分 summary を返さず、各言語の通常の action error として失敗します。skip だけでは action failure になりません。移動と削除は破壊的なため、<code>Fs.move</code> と <code>Fs.remove</code> は <code>options.confirmed</code> または <code>options.confirm</code> が厳密に <code>true</code> でなければ拒否します。<code>setAttributes</code> は現在 <code>{readOnly: boolean}</code> だけに対応します。<code>writeText</code> は <code>overwrite</code> が true でない限り既存ファイルを拒否し、親フォルダーは作りません。</p>
+<p>Windows の copy／move／remove はネイティブ操作サービスを通り、<code>ask</code> では <code>IFileOperation</code> の競合 UI、進捗、協調的キャンセルを利用します。macOS の copy／move は <code>NSFileManager</code>、remove は <code>trashItemAtURL</code> を使い、競合方針、項目単位の進捗、項目間の協調的キャンセルに対応します。この Apple adapter には Finder の競合ダイアログがないため、<code>ask</code> で既存の移動先を検出すると、戻り値 summary の <code>skipped</code> に数えます。マクロ側で決定的に処理する場合は <code>replace</code>、<code>keepBoth</code>、<code>skip</code> を指定してください。</p>
+<h3 id="ui"><code>UI</code></h3>
+<table>
+<thead>
+<tr>
+<th>シグネチャ</th>
+<th>戻り値と動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UI.message(title, text)</code></td>
+<td>pbFiler のメッセージダイアログを表示</td>
+</tr>
+<tr>
+<td><code>UI.toast(text)</code></td>
+<td>一時通知を表示</td>
+</tr>
+<tr>
+<td><code>UI.status(text)</code></td>
+<td>マクロ／操作のステータス文字列を更新</td>
+</tr>
+</tbody>
+</table>
+<p>現在はいずれも <code>true</code> を返します。</p>
+<h3 id="config"><code>Config</code></h3>
+<table>
+<thead>
+<tr>
+<th>シグネチャ</th>
+<th>戻り値と動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Config.get(key)</code></td>
+<td>設定値。未知のキーは null</td>
+</tr>
+<tr>
+<td><code>Config.set(key, value)</code></td>
+<td>検証後に設定を適用</td>
+</tr>
+<tr>
+<td><code>Config.erase(key)</code></td>
+<td>既知のキーを既定値へ戻す</td>
+</tr>
+<tr>
+<td><code>Config.save()</code></td>
+<td>atomic な設定保存を要求し、使用中の設定パスを返す</td>
+</tr>
+<tr>
+<td><code>Config.activeTheme()</code></td>
+<td>選択／設定中のテーマ ID。システム連動または存在しない ID からの fallback により、現在描画中のテーマ ID と異なる場合がある</td>
+</tr>
+<tr>
+<td><code>Config.setActiveTheme(theme)</code></td>
+<td>システム連動を解除してテーマ ID を選択。存在しない／不正なテーマには通常の fallback 規則を適用</td>
+</tr>
+</tbody>
+</table>
+<p>対応するキーと型は <code>theme: string</code>、<code>language: string</code>、<code>density: "compact"|"standard"|"relaxed"</code>、<code>renderer: "auto"|"gpu"|"software"</code>、<code>editorCommand: string</code>、<code>pythonRuntime: string</code>、<code>fontSize: number</code>（13～72）、<code>paneCount: integer</code>（1～4）、<code>followSystemTheme: boolean</code> です。<code>Config.set</code> は現在のメモリー上の設定を更新します。直ちに永続化するには <code>Config.save()</code> を呼んでください。設定ストアは一時ファイルと atomic replace を使います。<code>Config.save()</code> は成功時に使用中のパスを返し、書き込み失敗はスクリプト側へ通知します。renderer backend の切り替えは再起動後です。<code>pythonRuntime</code> の変更で遅延 factory を差し替えられるのは Python 初期化前だけで、初期化後は次回起動時に反映します。</p>
+<h3 id="event"><code>Event</code></h3>
+<table>
+<thead>
+<tr>
+<th>シグネチャ</th>
+<th>戻り値と動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Event.available()</code></td>
+<td>ホストのイベントサービスが存在するか</td>
+</tr>
+<tr>
+<td><code>Event.Kind.AppStarted</code></td>
+<td><code>"app-started"</code></td>
+</tr>
+<tr>
+<td><code>Event.Kind.AppExiting</code></td>
+<td><code>"app-exiting"</code></td>
+</tr>
+<tr>
+<td><code>Event.Kind.FolderChanged</code></td>
+<td><code>"folder-changed"</code></td>
+</tr>
+<tr>
+<td><code>Event.Kind.SelectionChanged</code></td>
+<td><code>"selection-changed"</code></td>
+</tr>
+<tr>
+<td><code>Event.Kind.ActiveTabChanged</code></td>
+<td><code>"active-tab-changed"</code></td>
+</tr>
+</tbody>
+</table>
+<p>購読コールバックは言語非依存の C++ オブジェクトモデル境界にはありますが、Lua、JavaScript、Python にはまだ公開していません。このため <code>Event.available()</code> はサービスの存在を表し、言語から購読できることを表しません。</p>
+<h2 id="予約済みホストインターフェース">予約済みホストインターフェース</h2>
+<p>標準 C++ インターフェースには次のメソッドもあります。このリリースの 3 言語バインディングからは <strong>呼び出せません</strong>。</p>
+<pre><code class="language-cpp">ActionResult FileListObject::add_custom_column(const CustomColumn &amp;column)
+ActionResult FileListObject::set_custom_column_values(
+    ObjectId tab, std::string_view column,
+    const std::map&lt;std::string, Value, std::less&lt;&gt;&gt; &amp;values_by_path)
+
+std::optional&lt;std::string&gt; UIObject::input(
+    std::string_view title, std::string_view prompt, std::string_view initial)
+std::optional&lt;std::size_t&gt; UIObject::choose(
+    std::string_view title, const std::vector&lt;std::string&gt; &amp;items,
+    std::optional&lt;std::size_t&gt; initial)
+ObjectId UIObject::begin_progress(std::string_view title, bool cancellable)
+bool UIObject::update_progress(ObjectId progress, const FsProgress &amp;value)
+void UIObject::end_progress(ObjectId progress)
+
+ObjectId EventObject::subscribe(EventKind kind, EventCallback callback)
+void EventObject::unsubscribe(ObjectId subscription)
+</code></pre>
+<p><code>CustomColumn</code> は <code>id</code>、<code>title</code>、<code>value_type</code>、<code>preferred_width</code> を持ちます。<code>FsProgress</code> は完了／全項目数、完了／全 byte 数、現在の path を持ちます。<code>EventCallback</code> は <code>{kind, pane?, tab?, data}</code> を受け取ります。デスクトップホストは現在 custom column を拒否します。C++ service はマクロワーカー上で待機する <code>input</code>／<code>choose</code> ダイアログ、進捗 overlay 更新、例外を境界内に留める event 購読を実装していますが、3 言語の binding はまだこれらのメソッドを公開していません。宣言は安定した統合境界を予約するもので、この release で呼び出せるマクロ構文ではありません。</p>
+<h2 id="遅延エンジンキャンセル安全性">遅延エンジン、キャンセル、安全性</h2>
+<p>factory 登録とメタデータ走査では言語 runtime を作りません。各言語の最初のマクロを実行する直前に、そのエンジンを初期化します。</p>
+<ul>
+<li>Lua は <code>lua_State</code> を作成し、標準ライブラリーを開いてから制限とバインディングを設定します。VM 命令 1,000 回ごとにキャンセル／期限を確認します。</li>
+<li>QuickJS は既定 64 MiB のメモリー上限と 1 MiB のスタック上限で runtime/context を作成します。interrupt handler がキャンセル／期限を監視します。以後の呼び出しには新しい context を使います。</li>
+<li>Python は CPython を探索して動的ロードし、初期化または接続後に trace hook と <code>PyErr_SetInterrupt</code> を設定します。</li>
+</ul>
+<p>ホストは queued、initializing、running、succeeded、cancelled、timed-out、failed 状態を記録します。例外、panic、callback、VM 確保失敗、変換エラーは C++ 境界で捕捉します。キャンセルは協調的です。CPU-bound のインタープリターコードとホストのファイル操作は監視しますが、信頼済み Python import 内の任意の blocking code が直ちに戻るとは限りません。</p>
+<p>マクロは <strong>信頼済みコードであり、サンドボックスではありません</strong>。Lua は <code>io</code>、<code>debug</code>、<code>os.execute</code>、<code>os.exit</code>、<code>os.remove</code>、<code>os.rename</code>、<code>os.tmpname</code>、<code>package.loadlib</code>、C module の検索パス／loader を除去します。QuickJS は libc module を組み込まず、言語 builtin と pbFiler オブジェクトだけを公開します。Python は通常の builtin と import を残すため、<code>Fs</code> 外でもファイル、プロセス、ネットワークへアクセスできます。導入前に内容を確認してください。pbFiler の操作進捗／キャンセルを利用したい場合は <code>Fs.copy</code> または明示確認付き <code>Fs.move</code>／<code>Fs.remove</code> を使います。<code>writeText</code>、属性、フォルダー作成はホストの直接操作です。</p>
+<h2 id="python-runtime-の探索">Python runtime の探索</h2>
+<p>Python は任意で、リンクもパッケージへの同梱もしません。最初の Python マクロを実行したときだけ探索／ロードします。</p>
+<p>Windows の候補順:</p>
+<ol>
+<li><code>pythonRuntime</code> 設定。明示設定がなければ <code>PBFILER_PYTHON</code>。interpreter executable または CPython DLL を指定できます。</li>
+<li>Python launcher の <code>py -3</code>。</li>
+<li>PATH の <code>python3</code>、続いて <code>python</code>。</li>
+<li>現在のユーザーとローカルマシンの PEP 514 形式 Python registry entry。64-bit／32-bit view の候補を版の新しい順に試します。同じ版では、現在ユーザー 64-bit、現在ユーザー 32-bit、ローカルマシン 64-bit、ローカルマシン 32-bit の検出順を保ちます。</li>
+</ol>
+<p>macOS の候補順:</p>
+<ol>
+<li>明示設定または <code>PBFILER_PYTHON</code>。</li>
+<li>PATH の <code>python3</code>、続いて <code>python</code>。</li>
+<li><code>/opt/homebrew/bin/python3</code>、<code>/usr/local/bin/python3</code>、current Python framework、<code>/usr/bin/python3</code>。</li>
+</ol>
+<p>候補は CPython 3.11 以降を識別し、ロード可能な共有ライブラリーと利用可能な隣接標準ライブラリーを提供する必要があります。探索失敗時は試行候補の診断を表示し、Lua、JavaScript、通常のファイルマネージャー利用には影響しません。</p>
+<p>実行可能な例は <a href="../macros/README.md"><code>macros/</code></a> を参照してください。</p>
+</main></body></html>

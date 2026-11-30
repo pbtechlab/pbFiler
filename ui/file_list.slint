@@ -1,0 +1,1709 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr, PaneData, FileRow, FileDropHit } from "models.slint";
+import { ListView } from "std-widgets.slint";
+
+component InlineRename inherits Rectangle {
+    in property <string> initial-text;
+    in property <int> select-length;
+    in property <int> session-token;
+    callback submit(string) -> bool;
+    callback edited(string);
+    callback cancel();
+    callback refocus();
+    property <bool> finishing;
+    property <bool> armed;
+    out property <length> text-width: input.preferred-width;
+    background: Pal.input-bg;
+    border-color: Pal.accent-line;
+    border-width: Metrics.border-width;
+    clip: true;
+    function start-editing() {
+        root.finishing = false;
+        input.text = root.initial-text;
+        input.focus();
+        input.set-selection-offsets(0, root.select-length);
+        root.armed = true;
+    }
+    // Native focus/IME updates must run after ListView finishes creating its
+    // conditional delegate; winit still borrows its window during creation.
+    restart-edit := Timer {
+        interval: 1ms;
+        running: true;
+        triggered => { self.running = false; root.start-editing(); }
+    }
+    changed session-token => { restart-edit.running = true; }
+    function finish() {
+        if !root.finishing {
+            root.finishing = root.submit(input.text);
+            if !root.finishing { input.focus(); }
+        }
+    }
+    input := TextInput {
+        x: 3px; width: Math.max(parent.width - 6px, self.preferred-width);
+        height: 100%; single-line: true;
+        font-family: Metrics.font-family; font-size: Metrics.font-size;
+        color: Pal.text-primary;
+        selection-background-color: Pal.accent;
+        selection-foreground-color: Pal.selected-text;
+        vertical-alignment: center;
+        accepted => { root.finish(); if root.finishing { root.refocus(); } }
+        edited => { root.edited(self.text); }
+        key-pressed(ev) => {
+            if ev.text == Key.Escape {
+                root.finishing = true;
+                root.refocus();
+                root.cancel();
+                return accept;
+            }
+            reject
+        }
+        changed has-focus => {
+            if root.armed && !self.has-focus && !root.finishing { root.finish(); }
+        }
+        cursor-position-changed(pos) => {
+            if pos.x + self.x < 3px { self.x = 3px - pos.x; }
+            else if pos.x + self.x > parent.width - 3px {
+                self.x = parent.width - 3px - pos.x;
+            }
+        }
+    }
+}
+
+component DropEdge inherits DropArea {
+    in property <int> pane-index;
+    callback activate();
+    callback finish();
+
+    can-drop(event) => {
+        self.activate();
+        return AppBridge.file-drop-can(self.pane-index, -1,
+                                       event.data, event.proposed-action);
+    }
+    dropped(event) => {
+        self.finish();
+        return AppBridge.file-drop(self.pane-index, -1,
+                                   event.data, event.proposed-action);
+    }
+}
+
+// Shell icons are often designed for Explorer's tinted canvas. A subtle
+// alpha-shaped halo keeps white document artwork legible on pbFiler's light
+// list background without putting every icon inside a visible square.
+component ContouredIcon inherits Rectangle {
+    in property <image> icon-source;
+    background: Pal.clear;
+
+    Image {
+        x: -1px; y: 0px; width: parent.width; height: parent.height;
+        source: root.icon-source; image-fit: contain;
+        colorize: Pal.shadow;
+    }
+    Image {
+        x: 1px; y: 0px; width: parent.width; height: parent.height;
+        source: root.icon-source; image-fit: contain;
+        colorize: Pal.shadow;
+    }
+    Image {
+        x: 0px; y: -1px; width: parent.width; height: parent.height;
+        source: root.icon-source; image-fit: contain;
+        colorize: Pal.shadow;
+    }
+    Image {
+        x: 0px; y: 1px; width: parent.width; height: parent.height;
+        source: root.icon-source; image-fit: contain;
+        colorize: Pal.shadow;
+    }
+    Image {
+        width: parent.width; height: parent.height;
+        source: root.icon-source; image-fit: contain;
+    }
+}
+
+component HeaderCell inherits Rectangle {
+    in property <int> pane-index;
+    in property <int> column-id;
+    in property <string> column-key;
+    in property <length> column-width;
+    in property <int> slot;
+    in property <int> max-slot;
+    in property <string> label;
+    in property <bool> size-visible;
+    in property <bool> size-all-visible;
+    in property <bool> type-visible;
+    in property <bool> modified-visible;
+    in property <bool> created-visible;
+    in property <bool> artist-visible;
+    in property <bool> author-visible;
+    in property <bool> comment-visible;
+    in property <bool> sorted;
+    in property <bool> sort-ascending;
+    in property <bool> drop-target;
+    callback sort();
+    callback resize(int);
+    callback resize-begin(length);
+    callback resize-update(length);
+    callback resize-cancel();
+    callback autofit();
+    callback drag-begin(int, string, length, length);
+    callback drag-update(length);
+    callback drag-end();
+    callback drag-cancel();
+    callback toggle(string, bool);
+    callback settings();
+    property <bool> tracking;
+    property <bool> dragging;
+    property <length> press-x;
+    property <bool> resizing;
+    property <length> resize-start-x;
+    property <length> resize-start-width;
+    property <length> resize-preview-width;
+    property <bool> resize-moved;
+
+    context := ContextMenuArea {
+      width: 100%; height: 100%;
+      Menu {
+        MenuItem { title: "名前(&N)"; checkable: true; checked: true; enabled: false; }
+        MenuItem { title: "サイズ(&Z)"; checkable: true; checked: root.size-visible; activated => { root.toggle("size", !root.size-visible); } }
+        MenuItem { title: Tr.get("column.size_all"); checkable: true; checked: root.size-all-visible; activated => { root.toggle("size_all", !root.size-all-visible); } }
+        MenuItem { title: "項目の種類(&T)"; checkable: true; checked: root.type-visible; activated => { root.toggle("type", !root.type-visible); } }
+        MenuItem { title: "更新日時(&D)"; checkable: true; checked: root.modified-visible; activated => { root.toggle("modified", !root.modified-visible); } }
+        MenuSeparator { }
+        MenuItem { title: "作成日時"; checkable: true; checked: root.created-visible; activated => { root.toggle("created", !root.created-visible); } }
+        MenuItem { title: "参加アーティスト"; checkable: true; checked: root.artist-visible; activated => { root.toggle("artist", !root.artist-visible); } }
+        MenuItem { title: "作成者"; checkable: true; checked: root.author-visible; activated => { root.toggle("author", !root.author-visible); } }
+        MenuItem { title: "コメント"; checkable: true; checked: root.comment-visible; activated => { root.toggle("comment", !root.comment-visible); } }
+        MenuItem { title: "その他(&C)…"; activated => { root.settings(); } }
+      }
+      cell := Rectangle {
+        background: root.drop-target ? Pal.selected
+            : hit.has-hover || root.dragging ? Pal.surface-sunken : Pal.toolbar-bg;
+        Text {
+            x: 9px; width: parent.width - (root.sorted ? 34px : 18px); height: 100%;
+            text: root.label;
+            color: Pal.text-secondary;
+            font-size: Metrics.font-size;
+            font-family: Metrics.font-family;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.sorted: Path {
+            x: parent.width - 25px;
+            y: (parent.height - 8px) / 2;
+            width: 12px;
+            height: 8px;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 8;
+            commands: root.sort-ascending ? "M 1 7 L 6 2 L 11 7"
+                : "M 1 1 L 6 6 L 11 1";
+            stroke: root.drop-target ? Pal.selected-text : Pal.accent-line;
+            stroke-width: Metrics.border-width;
+            fill: Pal.clear;
+        }
+        if root.drop-target: Rectangle {
+            z: 3;
+            x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+            border-width: Metrics.border-width;
+            border-color: Pal.selected-border;
+            background: Pal.clear;
+        }
+        Rectangle {
+            x: parent.width - Metrics.border-width;
+            width: Metrics.border-width; height: 100%;
+            background: root.drop-target ? Pal.selected-border : Pal.border;
+        }
+        if root.dragging: Rectangle {
+            x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+            border-width: Metrics.border-width;
+            border-color: Pal.accent-line;
+            background: Pal.file-row-hover;
+            opacity: 1;
+        }
+        hit := TouchArea {
+            enabled: !root.resizing;
+            mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.grab;
+            pointer-event(ev) => {
+                if ev.kind == PointerEventKind.down { AppBridge.rename-click-cancel(); }
+                if (ev.kind == PointerEventKind.down
+                    && ev.button == PointerEventButton.right) {
+                    context.show({ x: self.mouse-x, y: self.mouse-y });
+                }
+                if (ev.kind == PointerEventKind.down
+                    && ev.button == PointerEventButton.left) {
+                    root.tracking = true;
+                    root.dragging = false;
+                    root.press-x = self.mouse-x;
+                }
+                if (ev.kind == PointerEventKind.up
+                    && ev.button == PointerEventButton.left && root.tracking) {
+                    if (root.dragging) { root.drag-end(); }
+                    else { root.sort(); }
+                    root.tracking = false;
+                    root.dragging = false;
+                }
+                if (ev.kind == PointerEventKind.cancel) {
+                    if root.dragging { root.drag-cancel(); }
+                    root.tracking = false;
+                    root.dragging = false;
+                }
+            }
+            moved => {
+                if (!root.tracking) { return; }
+                if (Math.abs(self.mouse-x - root.press-x) >= 5px) {
+                    if !root.dragging {
+                        root.drag-begin(root.slot, root.label, root.column-width,
+                            self.absolute-position.x + self.mouse-x);
+                    }
+                    root.dragging = true;
+                }
+                if root.dragging {
+                    root.drag-update(self.absolute-position.x + self.mouse-x);
+                }
+            }
+        }
+        // A narrow transparent grip straddles the divider.  It is above the
+        // sort/reorder hit area, so resizing never starts a sort or column drag.
+        resize-grip := TouchArea {
+            z: 4;
+            x: parent.width - 4px;
+            width: 8px;
+            height: parent.height;
+            mouse-cursor: col-resize;
+            pointer-event(ev) => {
+                if ev.kind == PointerEventKind.down { AppBridge.rename-click-cancel(); }
+                if (ev.kind == PointerEventKind.down
+                    && ev.button == PointerEventButton.right) {
+                    context.show({ x: self.mouse-x, y: self.mouse-y });
+                }
+                if (ev.kind == PointerEventKind.down
+                    && ev.button == PointerEventButton.left) {
+                    root.resizing = true;
+                    root.tracking = false;
+                    root.dragging = false;
+                    root.resize-start-x = self.mouse-x;
+                    root.resize-start-width = root.column-width;
+                    root.resize-preview-width = root.column-width;
+                    root.resize-moved = false;
+                    root.resize-begin(self.absolute-position.x + self.mouse-x);
+                }
+                if ((ev.kind == PointerEventKind.up
+                     && ev.button == PointerEventButton.left)
+                    || ev.kind == PointerEventKind.cancel) {
+                    if root.resizing && ev.kind == PointerEventKind.up
+                        && root.resize-moved {
+                        root.resize(Math.round(root.resize-preview-width / 1px));
+                    } else if root.resizing {
+                        root.resize-cancel();
+                    }
+                    root.resizing = false;
+                }
+            }
+            moved => {
+                if root.resizing {
+                    let proposed = root.resize-start-width
+                        + self.mouse-x - root.resize-start-x;
+                    if Math.abs(self.mouse-x - root.resize-start-x) >= 1px {
+                        root.resize-moved = true;
+                    }
+                    root.resize-preview-width = Math.max(48px,
+                        Math.min(600px, proposed));
+                    if root.resize-moved {
+                        root.resize-update(self.absolute-position.x + self.mouse-x);
+                    }
+                }
+            }
+            double-clicked => { root.autofit(); }
+        }
+      }
+    }
+}
+
+export component FileList inherits Rectangle {
+    in property <int> pane-index;
+    in property <PaneData> data;
+    forward-focus: keys;
+    background: Pal.file-list-bg;
+    clip: true;
+    vertical-stretch: 1;
+
+    property <int> name-index: root.data.columns.length > 0 && root.data.columns[0].id == "name" ? 0
+        : root.data.columns.length > 1 && root.data.columns[1].id == "name" ? 1
+        : root.data.columns.length > 2 && root.data.columns[2].id == "name" ? 2
+        : root.data.columns.length > 3 && root.data.columns[3].id == "name" ? 3
+        : root.data.columns.length > 4 && root.data.columns[4].id == "name" ? 4
+        : root.data.columns.length > 5 && root.data.columns[5].id == "name" ? 5
+        : root.data.columns.length > 6 && root.data.columns[6].id == "name" ? 6
+        : root.data.columns.length > 7 && root.data.columns[7].id == "name" ? 7 : 8;
+    property <length> name-x: root.column-x(root.name-index);
+    property <length> name-width: root.name-index < root.data.columns.length
+        ? root.data.columns[root.name-index].width * 1px : 300px;
+    property <length> total-column-width:
+        (root.data.columns.length > 0 && root.data.columns[0].visible ? root.data.columns[0].width * 1px : 0px)
+        + (root.data.columns.length > 1 && root.data.columns[1].visible ? root.data.columns[1].width * 1px : 0px)
+        + (root.data.columns.length > 2 && root.data.columns[2].visible ? root.data.columns[2].width * 1px : 0px)
+        + (root.data.columns.length > 3 && root.data.columns[3].visible ? root.data.columns[3].width * 1px : 0px)
+        + (root.data.columns.length > 4 && root.data.columns[4].visible ? root.data.columns[4].width * 1px : 0px)
+        + (root.data.columns.length > 5 && root.data.columns[5].visible ? root.data.columns[5].width * 1px : 0px)
+        + (root.data.columns.length > 6 && root.data.columns[6].visible ? root.data.columns[6].width * 1px : 0px)
+        + (root.data.columns.length > 7 && root.data.columns[7].visible ? root.data.columns[7].width * 1px : 0px)
+        + (root.data.columns.length > 8 && root.data.columns[8].visible ? root.data.columns[8].width * 1px : 0px);
+    property <length> header-height: root.data.volume-overview ? 52px : 30px;
+    property <length> file-row-height: root.data.volume-overview
+        ? Math.max(74px, Metrics.row-height * 2.5)
+        : Math.max(20px, Metrics.row-height - 8px);
+    property <int> visible-first: Math.max(0,
+        Math.floor(-list.viewport-y / root.file-row-height));
+    property <int> visible-last: Math.min(root.data.rows.length - 1,
+        Math.max(0, Math.ceil((-list.viewport-y + list.height) / root.file-row-height)));
+    property <int> last-reported-first: -1;
+    property <int> last-reported-last: -2;
+    property <length> previous-scroll-y;
+    property <string> displayed-location: root.data.address-tab-id + ":" + root.data.address;
+    property <string> displayed-view: root.displayed-location + ":" + root.data.view-token;
+    property <bool> restoring-view: false;
+    property <string> applied-view;
+    property <string> applied-tab;
+    // Virtual-list row delegates can be replaced while their backing data is
+    // refreshed. Keep pointer presentation on the list itself so a delegate
+    // replacement cannot briefly drop hover or pressed-selection feedback.
+    property <string> hovered-identity;
+    property <string> hover-clear-identity;
+    // 0 = model selection, 1 = replace it with the pressed item,
+    // 2 = add the pressed item until the model catches up on release.
+    property <int> pressed-selection-mode;
+    property <string> pressed-selection-identity;
+    hover-clear := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.hovered-identity == root.hover-clear-identity {
+                root.hovered-identity = "";
+            }
+        }
+    }
+    property <bool> restore-focus;
+    property <int> restore-steps;
+    property <int> display-options-revision: AppBridge.folder-options-revision;
+    changed display-options-revision => { list.viewport-y = 0px; }
+    changed displayed-location => {
+        hover-clear.running = false;
+        root.hovered-identity = "";
+        root.pressed-selection-mode = 0;
+        root.pressed-selection-identity = "";
+        root.file-drag-active = false;
+        root.file-drag-row = -1;
+    }
+    changed displayed-view => {
+        root.restoring-view = true;
+        root.restore-focus = root.applied-tab != root.data.address-tab-id;
+        root.restore-steps = 2;
+        restore-view.running = true;
+        root.last-reported-first = -1;
+        root.last-reported-last = -2;
+    }
+    restore-view := Timer {
+        interval: 16ms;
+        triggered => {
+            list.viewport-x = root.data.scroll-x * 1px;
+            list.viewport-y = root.data.scroll-y * 1px;
+            root.restore-steps -= 1;
+            if root.restore-steps <= 0 {
+                root.restoring-view = false;
+                root.applied-view = root.displayed-view;
+                root.applied-tab = root.data.address-tab-id;
+                self.running = false;
+                if root.restore-focus && root.data.rename-row < 0 { keys.focus(); }
+            }
+        }
+    }
+    property <int> reveal-token: root.data.reveal-token;
+    property <length> list-content-height: list.viewport-height;
+    changed list-content-height => {
+        // A newly appended row can be outside the old virtual content bounds.
+        // Reveal it again after ListView has measured its new content.
+        if root.data.rename-row >= 0 { root.prepare-reveal(); }
+    }
+    focus-files := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.data.rename-row < 0 { keys.focus(); }
+        }
+    }
+    function prepare-reveal() {
+        // A keyboard move or a newly created item supersedes a tab restore
+        // that was still waiting for the virtual list to finish layout.
+        restore-view.running = false;
+        root.restoring-view = false;
+        root.applied-view = root.displayed-view;
+        root.applied-tab = root.data.address-tab-id;
+        reveal-row.running = true;
+    }
+    changed reveal-token => { root.prepare-reveal(); }
+    reveal-row := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.data.focus-row >= 0 {
+                let top = root.data.focus-row * root.file-row-height;
+                let bottom = top + root.file-row-height;
+                if top + list.viewport-y < 0px { list.viewport-y = -top; }
+                else if bottom + list.viewport-y > list.height {
+                    list.viewport-y = list.height - bottom;
+                }
+                if root.data.rename-row < 0 { keys.focus(); }
+            }
+        }
+    }
+    property <bool> header-dragging;
+    property <int> header-drag-from: -1;
+    property <int> header-drag-target: -1;
+    property <length> header-drag-x;
+    property <length> header-drag-width;
+    property <string> header-drag-label;
+    property <bool> header-resizing;
+    property <length> header-resize-x;
+
+    function column-x(index: int) -> length {
+        return (index > 0 && root.data.columns.length > 0 && root.data.columns[0].visible ? root.data.columns[0].width * 1px : 0px)
+            + (index > 1 && root.data.columns.length > 1 && root.data.columns[1].visible ? root.data.columns[1].width * 1px : 0px)
+            + (index > 2 && root.data.columns.length > 2 && root.data.columns[2].visible ? root.data.columns[2].width * 1px : 0px)
+            + (index > 3 && root.data.columns.length > 3 && root.data.columns[3].visible ? root.data.columns[3].width * 1px : 0px)
+            + (index > 4 && root.data.columns.length > 4 && root.data.columns[4].visible ? root.data.columns[4].width * 1px : 0px)
+            + (index > 5 && root.data.columns.length > 5 && root.data.columns[5].visible ? root.data.columns[5].width * 1px : 0px)
+            + (index > 6 && root.data.columns.length > 6 && root.data.columns[6].visible ? root.data.columns[6].width * 1px : 0px)
+            + (index > 7 && root.data.columns.length > 7 && root.data.columns[7].visible ? root.data.columns[7].width * 1px : 0px);
+    }
+
+    function visible-slot(index: int) -> int {
+        return (index > 0 && root.data.columns.length > 0 && root.data.columns[0].visible ? 1 : 0)
+            + (index > 1 && root.data.columns.length > 1 && root.data.columns[1].visible ? 1 : 0)
+            + (index > 2 && root.data.columns.length > 2 && root.data.columns[2].visible ? 1 : 0)
+            + (index > 3 && root.data.columns.length > 3 && root.data.columns[3].visible ? 1 : 0)
+            + (index > 4 && root.data.columns.length > 4 && root.data.columns[4].visible ? 1 : 0)
+            + (index > 5 && root.data.columns.length > 5 && root.data.columns[5].visible ? 1 : 0)
+            + (index > 6 && root.data.columns.length > 6 && root.data.columns[6].visible ? 1 : 0)
+            + (index > 7 && root.data.columns.length > 7 && root.data.columns[7].visible ? 1 : 0);
+    }
+
+    function visible-count() -> int {
+        return (root.data.columns.length > 0 && root.data.columns[0].visible ? 1 : 0)
+            + (root.data.columns.length > 1 && root.data.columns[1].visible ? 1 : 0)
+            + (root.data.columns.length > 2 && root.data.columns[2].visible ? 1 : 0)
+            + (root.data.columns.length > 3 && root.data.columns[3].visible ? 1 : 0)
+            + (root.data.columns.length > 4 && root.data.columns[4].visible ? 1 : 0)
+            + (root.data.columns.length > 5 && root.data.columns[5].visible ? 1 : 0)
+            + (root.data.columns.length > 6 && root.data.columns[6].visible ? 1 : 0)
+            + (root.data.columns.length > 7 && root.data.columns[7].visible ? 1 : 0)
+            + (root.data.columns.length > 8 && root.data.columns[8].visible ? 1 : 0);
+    }
+
+    function header-target-at(x: length) -> int {
+        return root.data.columns.length > 8 && root.data.columns[8].visible
+            && x > root.column-x(8) + root.data.columns[8].width * 0.5px ? root.visible-slot(8)
+            : root.data.columns.length > 7 && root.data.columns[7].visible
+            && x > root.column-x(7) + root.data.columns[7].width * 0.5px ? root.visible-slot(7)
+            : root.data.columns.length > 6 && root.data.columns[6].visible
+            && x > root.column-x(6) + root.data.columns[6].width * 0.5px ? root.visible-slot(6)
+            : root.data.columns.length > 5 && root.data.columns[5].visible
+            && x > root.column-x(5) + root.data.columns[5].width * 0.5px ? root.visible-slot(5)
+            : root.data.columns.length > 4 && root.data.columns[4].visible
+            && x > root.column-x(4) + root.data.columns[4].width * 0.5px ? root.visible-slot(4)
+            : root.data.columns.length > 3 && root.data.columns[3].visible
+            && x > root.column-x(3) + root.data.columns[3].width * 0.5px ? root.visible-slot(3)
+            : root.data.columns.length > 2 && root.data.columns[2].visible
+            && x > root.column-x(2) + root.data.columns[2].width * 0.5px ? root.visible-slot(2)
+            : root.data.columns.length > 1 && root.data.columns[1].visible
+            && x > root.column-x(1) + root.data.columns[1].width * 0.5px ? root.visible-slot(1)
+            : root.data.columns.length > 0 && root.data.columns[0].visible
+            && x > root.column-x(0) + root.data.columns[0].width * 0.5px ? root.visible-slot(0)
+            : 0;
+    }
+
+    function column-visible(id: string) -> bool {
+        return root.data.columns.length > 0 && root.data.columns[0].id == id ? root.data.columns[0].visible
+            : root.data.columns.length > 1 && root.data.columns[1].id == id ? root.data.columns[1].visible
+            : root.data.columns.length > 2 && root.data.columns[2].id == id ? root.data.columns[2].visible
+            : root.data.columns.length > 3 && root.data.columns[3].id == id ? root.data.columns[3].visible
+            : root.data.columns.length > 4 && root.data.columns[4].id == id ? root.data.columns[4].visible
+            : root.data.columns.length > 5 && root.data.columns[5].id == id ? root.data.columns[5].visible
+            : root.data.columns.length > 6 && root.data.columns[6].id == id ? root.data.columns[6].visible
+            : root.data.columns.length > 7 && root.data.columns[7].id == id ? root.data.columns[7].visible
+            : root.data.columns.length > 8 && root.data.columns[8].id == id ? root.data.columns[8].visible : false;
+    }
+
+    function cell-text(row: FileRow, id: string) -> string {
+        return id == "name" ? row.name : id == "type" ? row.kind
+            : id == "size" ? row.size : id == "modified" ? row.modified
+            : id == "size_all" ? row.size-all
+            : id == "created" ? row.created : id == "artist" ? row.artist
+            : id == "author" ? row.author : id == "comment" ? row.comment : "";
+    }
+
+    // Returns -1 for the current-folder background. PaneContent already
+    // checks this component's bounds, so no separate outside sentinel is
+    // needed here.
+    public function native-drop-row-top(row: int) -> length {
+        return root.header-height + row * root.file-row-height + list.viewport-y;
+    }
+    public function native-drop-row-height() -> length { return root.file-row-height; }
+    public function visible-bottom() -> length { return root.header-height + list.visible-height; }
+    public function native-drop-content-top() -> length { return root.header-height; }
+    public function native-drop-row-at(local-y: length) -> int {
+        if local-y >= root.header-height && local-y < root.header-height + 24px {
+            list.viewport-y = Math.min(0px,
+                list.viewport-y + root.file-row-height);
+        } else if local-y > root.height - 24px {
+            let minimum = Math.min(0px,
+                list.height - root.data.rows.length * root.file-row-height);
+            list.viewport-y = Math.max(minimum,
+                list.viewport-y - root.file-row-height);
+        }
+        let content-y = local-y - root.header-height - list.viewport-y;
+        let row = content-y >= 0px
+            ? Math.floor(content-y / root.file-row-height) : -1;
+        return row >= 0 && row < root.data.rows.length ? row : -1;
+    }
+
+    // Measure only the candidate label, including virtualized rows. The text
+    // uses the same font and available width as the visible filename below.
+    property <int> drop-probe-row: -1;
+    drop-name-metrics := Text {
+        visible: false;
+        text: root.drop-probe-row >= 0 && root.drop-probe-row < root.data.rows.length
+            ? root.data.rows[root.drop-probe-row].name : "";
+        width: root.name-width - 34px;
+        height: root.file-row-height;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    public function native-drop-hit(local-x: length, local-y: length) -> FileDropHit {
+        let row = root.native-drop-row-at(local-y);
+        root.drop-probe-row = row;
+        let left = root.data.volume-overview ? 8px
+            : Math.max(0px, root.name-x + 27px + list.viewport-x);
+        let right = root.data.volume-overview ? list.width - 8px
+            : Math.min(list.width, root.name-x + 27px + list.viewport-x
+                + Math.min(drop-name-metrics.width, drop-name-metrics.preferred-width));
+        let text-height = Math.min(root.file-row-height, drop-name-metrics.preferred-height);
+        let top = root.data.volume-overview ? Math.max(0px, root.native-drop-row-top(row) + 1px)
+            : Math.max(root.header-height, root.native-drop-row-top(row)
+                + (root.file-row-height - text-height) / 2);
+        let bottom = root.data.volume-overview
+            ? Math.min(list.height, root.native-drop-row-top(row) + root.file-row-height - 1px)
+            : Math.min(root.header-height + list.height,
+                root.native-drop-row-top(row) + (root.file-row-height + text-height) / 2);
+        let over-name = row >= 0 && right > left && bottom > top
+            && local-x >= left && local-x < right && local-y >= top && local-y < bottom;
+        return { valid: true, pane: root.pane-index, row: over-name ? row : -1, path: "",
+            target-x: (root.absolute-position.x + (over-name ? left : 0px)) / 1px,
+            target-y: (root.absolute-position.y + (over-name ? top : root.header-height)) / 1px,
+            target-width: (over-name ? right - left : list.width) / 1px,
+            target-height: (over-name ? bottom - top : list.height) / 1px };
+    }
+
+    // The source drag is handed to the platform only after a short movement,
+    // preserving ordinary click and double-click selection behavior.
+    property <bool> file-drag-active;
+    property <int> file-drag-row: -1;
+    property <length> file-drag-x;
+    property <length> file-drag-y;
+    property <length> file-drag-threshold: Metrics.spacing;
+    property <bool> file-drag-control;
+    property <bool> file-drag-shift;
+    property <bool> file-drag-right;
+    property <bool> platform-drag-running: AppBridge.native-drag-active;
+    property <bool> drop-overlay-active;
+    property <bool> marquee-tracking;
+    property <bool> marquee-active;
+    property <bool> marquee-additive;
+    // The press stays anchored in the content as either viewport axis scrolls.
+    property <length> marquee-anchor-x;
+    property <length> marquee-anchor-y;
+    property <length> marquee-origin-x: root.marquee-anchor-x + list.viewport-x;
+    property <length> marquee-origin-y: root.marquee-anchor-y + list.viewport-y;
+    property <length> marquee-current-x;
+    property <length> marquee-current-y;
+    property <length> marquee-left: Math.min(root.marquee-origin-x, root.marquee-current-x);
+    property <length> marquee-top: Math.min(root.marquee-origin-y, root.marquee-current-y);
+    property <length> marquee-width: Math.abs(root.marquee-current-x - root.marquee-origin-x);
+    property <length> marquee-height: Math.abs(root.marquee-current-y - root.marquee-origin-y);
+    property <length> marquee-edge-zone: Math.max(28px,
+        Math.min(48px, root.file-row-height));
+    property <length> marquee-min-scroll-y: Math.min(0px,
+        list.visible-height - root.data.rows.length * root.file-row-height);
+    property <length> marquee-visible-left: Math.max(0px, root.marquee-left);
+    property <length> marquee-visible-right: Math.min(marquee-hit.width,
+        root.marquee-left + root.marquee-width);
+    property <length> marquee-visible-top: Math.max(0px,
+        Math.min(marquee-hit.height, root.marquee-top));
+    property <length> marquee-visible-bottom: Math.max(0px,
+        Math.min(marquee-hit.height, root.marquee-top + root.marquee-height));
+    property <bool> marquee-finishing;
+
+    function finish-marquee() {
+        AppBridge.marquee-end(root.pane-index);
+        root.marquee-tracking = false;
+        root.marquee-finishing = false;
+        root.marquee-active = false;
+    }
+
+    // Let delegates report the final name intersections before hiding the
+    // rectangle. A quick release must use the same geometry as the preview.
+    Timer {
+        interval: 1ms;
+        running: root.marquee-finishing;
+        triggered => { root.finish-marquee(); }
+    }
+
+    pure function marquee-scroll-step(pointer: length, extent: length) -> length {
+        let zone = Math.min(root.marquee-edge-zone, extent / 2);
+        if zone <= 0px { return 0px; }
+        if pointer < zone {
+            return 3px + 12px * Math.min(1.5, (zone - pointer) / zone);
+        }
+        if pointer > extent - zone {
+            return -(3px + 12px * Math.min(1.5, (pointer - extent + zone) / zone));
+        }
+        return 0px;
+    }
+    property <length> marquee-next-x: !horizontal-scroll.visible ? list.viewport-x : Math.max(-horizontal-scroll.overflow-width,
+        Math.min(0px, list.viewport-x + root.marquee-scroll-step(marquee-hit.mouse-x, marquee-hit.width)));
+    property <length> marquee-next-y: Math.max(root.marquee-min-scroll-y,
+        Math.min(0px, list.viewport-y + root.marquee-scroll-step(marquee-hit.mouse-y, marquee-hit.height)));
+    Timer {
+        interval: 16ms;
+        running: root.marquee-tracking && root.marquee-active
+            && (root.marquee-next-x != list.viewport-x || root.marquee-next-y != list.viewport-y);
+        triggered => {
+            list.viewport-x = root.marquee-next-x;
+            list.viewport-y = root.marquee-next-y;
+        }
+    }
+
+    function report-thumbnail-range() {
+        if (root.data.rows.length > 0
+            && (root.visible-first != root.last-reported-first
+                || root.visible-last != root.last-reported-last)) {
+            root.last-reported-first = root.visible-first;
+            root.last-reported-last = root.visible-last;
+            AppBridge.thumbnail-range(root.pane-index,
+                                      root.visible-first, root.visible-last);
+        }
+    }
+
+    changed visible-first => { root.report-thumbnail-range(); }
+    changed visible-last => { root.report-thumbnail-range(); }
+
+    // A right-button gesture is transient view state. The resulting action is
+    // resolved by C++, while a click without a direction remains the native
+    // row context-menu request.
+    property <bool> gesture-active;
+    property <int> gesture-row: -1;
+    property <bool> gesture-extended;
+    property <length> gesture-x;
+    property <length> gesture-y;
+    property <length> gesture-anchor-x;
+    property <length> gesture-anchor-y;
+    property <length> gesture-origin-x;
+    property <length> gesture-origin-y;
+    property <string> gesture-path;
+    property <string> gesture-direction;
+    property <length> gesture-threshold: Metrics.spacing;
+    property <string> gesture-trail;
+    property <length> gesture-trail-x;
+    property <length> gesture-trail-y;
+
+    function begin-gesture(row: int, extended: bool, x: length, y: length) {
+        root.gesture-active = true;
+        root.gesture-row = row;
+        root.gesture-extended = extended;
+        root.gesture-x = x;
+        root.gesture-y = y;
+        root.gesture-anchor-x = x;
+        root.gesture-anchor-y = y;
+        root.gesture-origin-x = x;
+        root.gesture-origin-y = y;
+        root.gesture-path = "";
+        root.gesture-direction = "";
+        root.gesture-trail-x = x;
+        root.gesture-trail-y = y;
+        root.gesture-trail = "M \{x / 1px} \{(y - root.header-height) / 1px}";
+    }
+
+    function track-gesture(x: length, y: length) {
+        if (!root.gesture-active) {
+            return;
+        }
+        root.gesture-x = x;
+        root.gesture-y = y;
+        // Sample the pointer independently of direction recognition so
+        // curves and small movements remain visible in the actual trail.
+        if (Math.max(Math.abs(x - root.gesture-trail-x),
+                     Math.abs(y - root.gesture-trail-y)) >= 2px) {
+            root.gesture-trail += " L \{x / 1px} \{(y - root.header-height) / 1px}";
+            root.gesture-trail-x = x;
+            root.gesture-trail-y = y;
+        }
+        let dx = x - root.gesture-anchor-x;
+        let dy = y - root.gesture-anchor-y;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < root.gesture-threshold) {
+            return;
+        }
+        let horizontal = Math.abs(dx) >= Math.abs(dy);
+        let direction = horizontal
+            ? (dx >= 0px ? "right" : "left")
+            : (dy >= 0px ? "down" : "up");
+        if (direction != root.gesture-direction) {
+            root.gesture-path = root.gesture-path == ""
+                ? direction : root.gesture-path + "," + direction;
+            root.gesture-direction = direction;
+        }
+        root.gesture-anchor-x = x;
+        root.gesture-anchor-y = y;
+    }
+
+    function end-gesture() {
+        if (!root.gesture-active) {
+            return;
+        }
+        if (root.gesture-path != "") {
+            let dx = root.gesture-x - root.gesture-origin-x;
+            let dy = root.gesture-y - root.gesture-origin-y;
+            let direction = Math.abs(dx) >= Math.abs(dy)
+                ? (dx >= 0px ? "right" : "left")
+                : (dy >= 0px ? "down" : "up");
+            AppBridge.mouse-gesture(root.pane-index, root.gesture-path);
+        } else if root.gesture-row < 0 {
+            AppBridge.background-context(root.pane-index,
+                                         root.gesture-extended);
+        } else {
+            AppBridge.row-context(root.pane-index, root.gesture-row,
+                                  root.gesture-extended);
+        }
+        root.cancel-gesture();
+    }
+
+    function cancel-gesture() {
+        root.gesture-active = false;
+        root.gesture-row = -1;
+        root.gesture-path = "";
+        root.gesture-direction = "";
+        root.gesture-trail = "";
+    }
+
+    keys := FocusScope {
+        changed has-focus => {
+            if !self.has-focus { AppBridge.rename-click-cancel(); }
+        }
+        key-pressed(ev) => {
+            AppBridge.rename-click-cancel();
+            if (root.gesture-active && ev.text == Key.Escape) {
+                root.cancel-gesture();
+                return accept;
+            }
+            if (AppBridge.key(root.pane-index, ev.text, (ev.modifiers.control || (AppBridge.command-shortcuts && ev.modifiers.meta)),
+                              ev.modifiers.shift, ev.modifiers.alt)) {
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        z: 6;
+        width: 100%;
+        height: 100%;
+        spacing: 0px;
+    header := Rectangle {
+        z: 10;
+        horizontal-stretch: 1;
+        height: root.header-height;
+        Rectangle {
+            background: Pal.toolbar-bg;
+            clip: true;
+            for column[index] in root.data.columns: HeaderCell {
+                visible: !root.data.volume-overview && column.visible;
+                x: root.column-x(index) + list.viewport-x;
+                width: column.visible ? column.width * 1px : 0px;
+                height: parent.height;
+                pane-index: root.pane-index;
+                column-id: index;
+                column-key: column.id;
+                column-width: column.width * 1px;
+                slot: root.visible-slot(index);
+                max-slot: root.visible-count() - 1;
+                label: column.label;
+                size-visible: root.column-visible("size");
+                size-all-visible: root.column-visible("size_all");
+                type-visible: root.column-visible("type");
+                modified-visible: root.column-visible("modified");
+                created-visible: root.column-visible("created");
+                artist-visible: root.column-visible("artist");
+                author-visible: root.column-visible("author");
+                comment-visible: root.column-visible("comment");
+                sorted: column.sort-index >= 0
+                    && column.sort-index == root.data.sort-index;
+                sort-ascending: root.data.sort-ascending;
+                drop-target: root.header-dragging
+                    && root.header-drag-target == root.visible-slot(index)
+                    && root.header-drag-from != root.header-drag-target;
+                sort => { if (column.sort-index >= 0) { AppBridge.sort(root.pane-index, column.sort-index); } }
+                resize(width) => {
+                    root.header-resizing = false;
+                    AppBridge.column-resize(root.pane-index, column.id, width);
+                }
+                resize-begin(absolute-x) => {
+                    root.header-resizing = true;
+                    root.header-resize-x = absolute-x - root.absolute-position.x;
+                }
+                resize-update(absolute-x) => {
+                    root.header-resize-x = Math.max(0px, Math.min(root.width,
+                        absolute-x - root.absolute-position.x));
+                }
+                resize-cancel => { root.header-resizing = false; }
+                autofit => {
+                    root.header-resizing = false;
+                    AppBridge.column-autofit(root.pane-index, column.id);
+                }
+                drag-begin(from, label, width, absolute-x) => {
+                    root.header-dragging = true;
+                    root.header-drag-from = from;
+                    root.header-drag-target = from;
+                    root.header-drag-label = label;
+                    root.header-drag-width = width;
+                    root.header-drag-x = absolute-x - root.absolute-position.x;
+                }
+                drag-update(absolute-x) => {
+                    root.header-drag-x = Math.max(0px,
+                        Math.min(root.width, absolute-x - root.absolute-position.x));
+                    if root.header-drag-x > root.width - 24px
+                        && root.total-column-width > list.width {
+                        list.viewport-x = Math.max(list.width - root.total-column-width,
+                            list.viewport-x - 20px);
+                    } else if root.header-drag-x < 24px {
+                        list.viewport-x = Math.min(0px, list.viewport-x + 20px);
+                    }
+                    root.header-drag-target = root.header-target-at(
+                        root.header-drag-x - list.viewport-x);
+                }
+                drag-end => {
+                    let from = root.header-drag-from;
+                    let target = root.header-drag-target;
+                    root.header-dragging = false;
+                    root.header-drag-from = -1;
+                    root.header-drag-target = -1;
+                    if from >= 0 && target >= 0 && from != target {
+                        AppBridge.column-move(root.pane-index, from, target);
+                    }
+                }
+                drag-cancel => {
+                    root.header-dragging = false;
+                    root.header-drag-from = -1;
+                    root.header-drag-target = -1;
+                }
+                toggle(id, visible) => { AppBridge.column-toggle(root.pane-index, id, visible); }
+                settings => { AppBridge.column-settings-open(root.pane-index); }
+            }
+            if root.data.volume-overview: HorizontalLayout {
+                x: 12px;
+                y: 0px;
+                width: parent.width - 24px;
+                height: parent.height - Metrics.border-width;
+                spacing: 10px;
+                Text {
+                    text: Tr.get("sidebar.this_pc");
+                    color: Pal.text-primary;
+                    font-size: Metrics.font-size + 3px;
+                    font-weight: 600;
+                    font-family: Metrics.font-family;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: Tr.get("volume.overview.subtitle");
+                    color: Pal.text-secondary;
+                    font-size: Metrics.font-size;
+                    font-family: Metrics.font-family;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            Rectangle {
+                y: parent.height - Metrics.border-width;
+                width: 100%;
+                height: Metrics.border-width;
+                background: root.data.volume-overview ? Pal.text-muted : Pal.border;
+            }
+        }
+    }
+
+    list := ListView {
+        z: 6;
+        horizontal-stretch: 1;
+        vertical-stretch: 1;
+        // Horizontal scrolling is controlled by the separate bar below.
+        horizontal-scrollbar-policy: always-off;
+        viewport-width: root.data.volume-overview
+            ? self.width : Math.max(self.width, root.total-column-width);
+        // Only user-driven scrolling cancels delayed click-to-rename. Model
+        // refreshes and saved-view restoration can also move the viewport,
+        // especially while a network folder is still receiving metadata.
+        scrolled => { AppBridge.rename-click-cancel(); }
+        changed viewport-y => {
+            let end = Math.min(0px, self.visible-height - root.data.rows.length * root.file-row-height);
+            // ListView's scrollbar may stop at the start of the last partial
+            // row. Align that final fraction so the last row is fully visible.
+            if self.visible-height >= root.file-row-height && end < 0px && self.viewport-y > end
+                && self.viewport-y < root.previous-scroll-y
+                && self.viewport-y - end < root.file-row-height {
+                self.viewport-y = end;
+            }
+            root.previous-scroll-y = self.viewport-y;
+            if !root.restoring-view && root.applied-view == root.displayed-view {
+                AppBridge.file-viewport(root.pane-index, root.data.address-tab-id,
+                    self.viewport-x / 1px, self.viewport-y / 1px);
+            }
+        }
+        changed viewport-x => {
+            if !root.restoring-view && root.applied-view == root.displayed-view {
+                AppBridge.file-viewport(root.pane-index, root.data.address-tab-id,
+                    self.viewport-x / 1px, self.viewport-y / 1px);
+            }
+        }
+        for row[index] in root.data.rows: file-row := Rectangle {
+            width: root.data.volume-overview
+                ? list.width : Math.max(list.width, root.total-column-width);
+            property <length> item-x: root.data.volume-overview
+                ? 8px : root.name-x + 3px;
+            property <length> item-width: root.data.volume-overview
+                ? Math.max(0px, parent.width - 16px)
+                : Math.min(root.name-width - 6px,
+                    Math.max(31px, 31px + name-text.preferred-width));
+            height: root.file-row-height;
+            background: Pal.file-list-bg;
+
+            // Intersect the visible text, not the row or the full name column.
+            // Keep both rectangles in list-local coordinates, including the
+            // viewport offset and the current position of the name column.
+            property <length> name-left: name-text.x + list.viewport-x;
+            property <length> name-right: self.name-left
+                + Math.min(name-text.width, name-text.preferred-width);
+            property <length> name-line-height: Math.min(name-text.height,
+                name-text.preferred-height);
+            // Keep content-space geometry after a row scrolls out of view.
+            // A marquee that caused the scroll still contains that row, so
+            // clipping these bounds to the viewport would incorrectly clear it.
+            property <length> name-top:
+                self.y + list.viewport-y + name-text.y
+                + (name-text.height - self.name-line-height) / 2;
+            property <length> name-bottom:
+                self.y + list.viewport-y + name-text.y
+                + (name-text.height + self.name-line-height) / 2;
+            property <bool> name-in-marquee: root.marquee-active
+                && self.name-right > self.name-left && self.name-bottom > self.name-top
+                && root.marquee-left < self.name-right
+                && root.marquee-left + root.marquee-width > self.name-left
+                && root.marquee-top < self.name-bottom
+                && root.marquee-top + root.marquee-height > self.name-top;
+            property <string> pointer-identity: row.identity == "" ? row.path : row.identity;
+            property <bool> visual-hovered: root.hovered-identity == self.pointer-identity;
+            property <bool> visual-selected: root.pressed-selection-mode == 1
+                ? root.pressed-selection-identity == self.pointer-identity
+                : row.selected || (root.pressed-selection-mode == 2
+                    && root.pressed-selection-identity == self.pointer-identity);
+            changed name-in-marquee => {
+                AppBridge.marquee-item(root.pane-index, index, self.name-in-marquee);
+            }
+
+            // Keep details readable and mark only the name cell, instead of
+            // painting selection across the entire table row.
+            // The editor draws its own frame. A selection/focus frame behind
+            // it leaves an extra vertical line beside its right border.
+            if (file-row.visual-selected || file-row.visual-hovered) && root.data.rename-row != index: Rectangle {
+                x: parent.item-x;
+                y: root.data.volume-overview ? 4px : 1px;
+                width: parent.item-width;
+                height: parent.height - (root.data.volume-overview ? 8px : 2px);
+                border-width: root.data.volume-overview || !file-row.visual-selected
+                    ? Metrics.border-width : 0px;
+                border-color: root.data.volume-overview && file-row.visual-selected
+                    ? Pal.accent-line : Pal.list-text;
+                border-radius: root.data.volume-overview ? 4px : 0px;
+                background: root.data.volume-overview && file-row.visual-selected
+                    ? Pal.accent.transparentize(0.84)
+                    : file-row.visual-selected ? Pal.selected : Pal.file-row-hover;
+            }
+            if (root.pressed-selection-identity != ""
+                ? root.pressed-selection-identity == file-row.pointer-identity : row.focused)
+                && root.data.rename-row != index: Rectangle {
+                x: parent.item-x;
+                y: root.data.volume-overview ? 4px : 1px;
+                width: parent.item-width;
+                height: parent.height - (root.data.volume-overview ? 8px : 2px);
+                border-width: Metrics.border-width;
+                border-color: root.data.volume-overview ? Pal.accent-line
+                    : file-row.visual-selected ? Pal.selected-border
+                    : file-row.visual-hovered ? Pal.list-text : Pal.accent-line;
+                border-radius: root.data.volume-overview ? 4px : 0px;
+                background: Pal.clear;
+            }
+            if AppBridge.native-drop-visible && AppBridge.native-drop-tab < 0
+                && AppBridge.native-drop-pane == root.pane-index
+                && AppBridge.native-drop-path == "" && AppBridge.native-drop-row == index: Rectangle {
+                x: name-text.x;
+                y: (parent.height - parent.name-line-height) / 2;
+                width: Math.min(name-text.width, name-text.preferred-width);
+                height: parent.name-line-height;
+                background: Pal.file-row-hover;
+                border-width: Metrics.border-width;
+                border-color: Pal.accent-line;
+            }
+            if !row.has-thumbnail && row.directory: Image {
+                x: root.data.volume-overview ? parent.item-x + 12px : root.name-x + 5px;
+                y: root.data.volume-overview ? 19px : 2px;
+                width: root.data.volume-overview ? 36px : Math.min(16px, parent.height - 4px);
+                height: self.width;
+                source: AppBridge.item-icon(row.path, AppBridge.icon-revision);
+                image-fit: contain;
+                opacity: row.cut ? 0.45 : 1;
+            }
+            if row.has-thumbnail: ContouredIcon {
+                x: root.data.volume-overview ? parent.item-x + 12px : root.name-x + 5px;
+                y: root.data.volume-overview ? 19px : 2px;
+                width: root.data.volume-overview ? 36px : Math.min(16px, parent.height - 4px);
+                height: self.width;
+                icon-source: row.thumbnail;
+                opacity: row.cut ? 0.45 : 1;
+            }
+            name-text := Text {
+                visible: root.data.rename-row != index;
+                x: root.data.volume-overview ? parent.item-x + 60px : root.name-x + 27px;
+                y: root.data.volume-overview ? 7px : 0px;
+                width: root.data.volume-overview
+                    ? Math.max(80px, parent.item-width - 310px) : root.name-width - 34px;
+                height: root.data.volume-overview ? 24px : parent.height;
+                text: row.name;
+                color: root.data.volume-overview
+                    ? (row.hidden ? Pal.list-muted : Pal.list-text)
+                    : file-row.visual-selected ? Pal.selected-text
+                    : row.hidden ? Pal.list-muted : Pal.list-text;
+                font-size: Metrics.font-size;
+                font-weight: root.data.volume-overview ? 600 : 400;
+                font-family: Metrics.font-family;
+                vertical-alignment: center; overflow: elide;
+                opacity: row.cut ? 0.48 : 1;
+            }
+            if root.data.volume-overview && row.volume: Rectangle {
+                x: name-text.x;
+                y: 34px;
+                width: 108px;
+                height: 22px;
+                border-radius: 4px;
+                background: Pal.accent.transparentize(0.82);
+                volume-kind-text := Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text: row.volume-kind;
+                    color: Pal.text-primary;
+                    font-size: Metrics.font-size;
+                    font-weight: 600;
+                    font-family: Metrics.font-family;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            if root.data.volume-overview && row.volume: Text {
+                x: parent.item-x + Math.max(180px, parent.item-width - 240px);
+                y: 7px;
+                width: Math.min(228px, parent.item-width - 180px);
+                height: 24px;
+                text: row.volume-summary;
+                color: Pal.list-secondary;
+                font-size: Metrics.font-size;
+                font-family: Metrics.font-family;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.data.volume-overview && row.volume
+                && row.volume-used-ratio >= 0: Rectangle {
+                x: name-text.x + 118px;
+                y: 41px;
+                width: Math.max(48px, parent.item-x + parent.item-width - self.x - 12px);
+                height: 8px;
+                border-radius: 4px;
+                border-width: Metrics.border-width;
+                border-color: Pal.text-secondary;
+                background: Pal.surface-sunken;
+                clip: true;
+                Rectangle {
+                    x: Metrics.border-width;
+                    y: Metrics.border-width;
+                    height: parent.height - Metrics.border-width * 2;
+                    width: Math.max(0px, parent.width - Metrics.border-width * 2)
+                        * Math.clamp(row.volume-used-ratio, 0, 1);
+                    border-radius: 3px;
+                    background: row.volume-used-ratio >= 0.9 ? Pal.danger
+                        : row.volume-used-ratio >= 0.75 ? Pal.warning
+                        : Pal.accent-line;
+                }
+            }
+            for column[col-index] in root.data.columns: Text {
+                visible: !root.data.volume-overview
+                    && column.visible && column.id != "name";
+                x: root.column-x(col-index) + 9px;
+                width: column.width * 1px - 18px;
+                height: 100%;
+                text: root.cell-text(row, column.id);
+                color: Pal.list-secondary;
+                font-size: Metrics.font-size; font-family: Metrics.font-family;
+                horizontal-alignment: column.id == "size" || column.id == "size_all" ? right : left;
+                vertical-alignment: center; overflow: elide;
+            }
+            touch := TouchArea {
+                // A file is the icon/name item. Metadata columns are display
+                // only and do not behave like a selectable table row.
+                z: 6;
+                x: parent.item-x;
+                width: parent.item-width;
+                height: parent.height;
+                mouse-cursor: default;
+                changed has-hover => {
+                    if self.has-hover {
+                        hover-clear.running = false;
+                        root.hovered-identity = file-row.pointer-identity;
+                    } else if root.hovered-identity == file-row.pointer-identity {
+                        // A row refresh destroys one delegate and creates its
+                        // replacement in the same event-loop turn. Deferring
+                        // the clear lets the replacement retain hover without
+                        // a visible off/on frame; a real exit still clears it.
+                        root.hover-clear-identity = file-row.pointer-identity;
+                        hover-clear.running = false;
+                        hover-clear.running = true;
+                    }
+                }
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) {
+                        AppBridge.rename-click-cancel();
+                        let had-focus = keys.has-focus;
+                        keys.focus();
+                        AppBridge.set-active-pane(root.pane-index);
+                        if (ev.button == PointerEventButton.right) {
+                            AppBridge.file-pointer-active(root.pane-index, file-row.pointer-identity);
+                            root.file-drag-right = true;
+                            root.file-drag-active = false;
+                            root.file-drag-row = -1;
+                            root.file-drag-shift = ev.modifiers.shift;
+                            // Item right-drag is Explorer file D&D. Mouse
+                            // gestures use blank list space, avoiding a race
+                            // between two actions at the same threshold.
+                            root.file-drag-active = true;
+                            root.file-drag-row = index;
+                            root.file-drag-x = self.absolute-position.x + self.mouse-x
+                                - root.absolute-position.x;
+                            root.file-drag-y = self.absolute-position.y + self.mouse-y
+                                - root.absolute-position.y;
+                        } else if (ev.button == PointerEventButton.left) {
+                            AppBridge.file-pointer-active(root.pane-index, file-row.pointer-identity);
+                            root.file-drag-right = false;
+                            root.pressed-selection-identity = file-row.pointer-identity;
+                            root.pressed-selection-mode = !ev.modifiers.shift
+                                && !(ev.modifiers.control || (AppBridge.command-shortcuts && ev.modifiers.meta))
+                                && !row.selected ? 1 : !row.selected ? 2 : 0;
+                            // Select on press, like Explorer. This also makes
+                            // the highlight visible before a possible native
+                            // drag starts instead of waiting for button-up.
+                            AppBridge.row-click(root.pane-index, index,
+                                (ev.modifiers.control || (AppBridge.command-shortcuts && ev.modifiers.meta)), ev.modifiers.shift,
+                                self.mouse-x >= 24px
+                                && self.mouse-x < 24px + Math.min(name-text.width, name-text.preferred-width),
+                                (self.absolute-position.x + self.mouse-x) / 1px,
+                                (self.absolute-position.y + self.mouse-y) / 1px, had-focus);
+                            root.file-drag-active = true;
+                            root.file-drag-row = index;
+                            root.file-drag-control = (ev.modifiers.control || (AppBridge.command-shortcuts && ev.modifiers.meta));
+                            root.file-drag-shift = ev.modifiers.shift;
+                            root.file-drag-x = self.absolute-position.x + self.mouse-x
+                                - root.absolute-position.x;
+                            root.file-drag-y = self.absolute-position.y + self.mouse-y
+                                - root.absolute-position.y;
+                        }
+                    }
+                    if (ev.kind == PointerEventKind.up
+                        && ev.button == PointerEventButton.right
+                        && root.file-drag-active && root.file-drag-row == index) {
+                        AppBridge.row-context(root.pane-index, index,
+                                              root.file-drag-shift);
+                        root.file-drag-active = false;
+                        root.file-drag-row = -1;
+                        AppBridge.file-pointer-active(root.pane-index, "");
+                    }
+                    if (ev.kind == PointerEventKind.up
+                        && ev.button == PointerEventButton.left
+                        && root.file-drag-active && root.file-drag-row == index) {
+                        AppBridge.row-release(root.pane-index, index,
+                            (ev.modifiers.control || (AppBridge.command-shortcuts && ev.modifiers.meta)), ev.modifiers.shift,
+                            self.mouse-x >= 24px
+                            && self.mouse-x < 24px + Math.min(name-text.width, name-text.preferred-width));
+                        root.pressed-selection-mode = 0;
+                        root.pressed-selection-identity = "";
+                        root.file-drag-active = false;
+                        root.file-drag-row = -1;
+                        AppBridge.file-pointer-active(root.pane-index, "");
+                    }
+                    if (ev.kind == PointerEventKind.cancel
+                        && root.file-drag-row == index) {
+                        AppBridge.rename-click-cancel();
+                        root.pressed-selection-mode = 0;
+                        root.pressed-selection-identity = "";
+                        root.file-drag-active = false;
+                        root.file-drag-row = -1;
+                        AppBridge.file-pointer-active(root.pane-index, "");
+                    }
+                }
+                moved => {
+                    hover-clear.running = false;
+                    root.hovered-identity = file-row.pointer-identity;
+                    if (root.file-drag-active && root.file-drag-row == index) {
+                        let x = self.absolute-position.x + self.mouse-x
+                            - root.absolute-position.x;
+                        let y = self.absolute-position.y + self.mouse-y
+                            - root.absolute-position.y;
+                        if (Math.max(Math.abs(x - root.file-drag-x),
+                                     Math.abs(y - root.file-drag-y))
+                                >= root.file-drag-threshold) {
+                            if root.gesture-active { root.cancel-gesture(); }
+                            root.file-drag-active = false;
+                            root.file-drag-row = -1;
+                            AppBridge.file-drag-start(root.pane-index, index,
+                                root.file-drag-right);
+                            root.pressed-selection-mode = 0;
+                            root.pressed-selection-identity = "";
+                        }
+                    }
+                }
+                // Activation is detected by the controller from successive
+                // presses. Selecting an item refreshes the row model, which
+                // can replace this delegate between the two presses and make
+                // TouchArea.double-clicked unreliable.
+            }
+            if root.data.rename-row == index: InlineRename {
+                z: 8;
+                x: root.name-x + 25px; y: 1px;
+                width: Math.min(root.name-width - 28px, Math.max(48px, self.text-width + 8px));
+                height: parent.height - 2px;
+                initial-text: root.data.rename-name;
+                select-length: root.data.rename-select-length;
+                session-token: root.data.rename-token;
+                refocus => { focus-files.running = true; }
+                edited(value) => { AppBridge.rename-edited(root.pane-index, self.session-token, value); }
+                submit(value) => { AppBridge.rename-submit(root.pane-index, self.session-token, value) }
+                cancel => { AppBridge.rename-cancel(root.pane-index, self.session-token); }
+            }
+        }
+        }
+
+    // ListView is primarily a vertical list. Keep an explicit horizontal
+    // scrollbar so wide column layouts remain discoverable and controllable.
+    horizontal-scroll := Rectangle {
+        visible: !root.data.volume-overview && root.total-column-width > root.width;
+        height: self.visible ? 14px : 0px;
+        horizontal-stretch: 1;
+        background: Pal.surface-sunken;
+        property <length> overflow-width: Math.max(0px,
+            root.total-column-width - list.width);
+        property <length> thumb-width: Math.max(32px,
+            self.width * list.width / root.total-column-width);
+        property <length> thumb-travel: Math.max(0px,
+            self.width - self.thumb-width);
+        property <length> thumb-x: self.overflow-width > 0px
+            ? Math.min(self.thumb-travel,
+                Math.max(0px, -list.viewport-x / self.overflow-width
+                    * self.thumb-travel)) : 0px;
+        property <bool> dragging;
+        property <length> drag-offset;
+
+        Rectangle {
+            x: 0px; y: 0px; width: parent.width; height: Metrics.border-width;
+            background: Pal.border;
+        }
+        thumb := Rectangle {
+            x: parent.thumb-x + 2px;
+            y: 3px;
+            width: Math.max(0px, parent.thumb-width - 4px);
+            height: parent.height - 6px;
+            border-radius: self.height / 2;
+            background: scroll-hit.has-hover ? Pal.text-muted : Pal.border-strong;
+        }
+        scroll-hit := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down
+                    && ev.button == PointerEventButton.left) {
+                    parent.dragging = true;
+                    if (self.mouse-x >= parent.thumb-x
+                        && self.mouse-x <= parent.thumb-x + parent.thumb-width) {
+                        parent.drag-offset = self.mouse-x - parent.thumb-x;
+                    } else {
+                        parent.drag-offset = parent.thumb-width / 2;
+                        let next-x = Math.max(0px, Math.min(parent.thumb-travel,
+                            self.mouse-x - parent.drag-offset));
+                        list.viewport-x = parent.thumb-travel > 0px
+                            ? -next-x / parent.thumb-travel * parent.overflow-width : 0px;
+                    }
+                }
+                if ((ev.kind == PointerEventKind.up
+                     && ev.button == PointerEventButton.left)
+                    || ev.kind == PointerEventKind.cancel) {
+                    parent.dragging = false;
+                }
+            }
+            moved => {
+                if parent.dragging {
+                    let next-x = Math.max(0px, Math.min(parent.thumb-travel,
+                        self.mouse-x - parent.drag-offset));
+                    list.viewport-x = parent.thumb-travel > 0px
+                        ? -next-x / parent.thumb-travel * parent.overflow-width : 0px;
+                }
+            }
+        }
+    }
+    }
+
+    if root.header-dragging: Rectangle {
+        z: 30;
+        x: root.header-drag-x + self.width + 24px <= root.width
+            ? root.header-drag-x + 24px : root.header-drag-x - self.width - 24px;
+        y: root.header-height + 18px;
+        width: Math.min(root.header-drag-width, root.width);
+        height: root.header-height - 4px;
+        border-width: Metrics.border-width;
+        border-color: Pal.accent-line;
+        border-radius: Metrics.radius / 2;
+        background: Pal.toolbar-bg;
+        opacity: AppBridge.ghost-opacity;
+        Text {
+            x: 9px; width: parent.width - 18px; height: 100%;
+            text: root.header-drag-label;
+            color: Pal.text-primary;
+            font-size: Metrics.font-size;
+            font-family: Metrics.font-family;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if root.header-resizing: Rectangle {
+        z: 45;
+        x: Math.max(0px, Math.min(root.width - Metrics.border-width,
+            root.header-resize-x));
+        y: 0px;
+        width: Metrics.border-width * 2;
+        height: root.height;
+        background: Pal.accent-line;
+    }
+
+    // Blank-area input sits behind the icon/name hit targets. Dragging it
+    // creates Explorer-style rubber-band selection; right-clicking it asks
+    // the platform for the current folder's background context menu.
+    marquee-hit := TouchArea {
+        z: 5;
+        x: 0px;
+        y: root.header-height;
+        width: root.width;
+        height: root.height - root.header-height;
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down
+                && ev.button == PointerEventButton.left) {
+                keys.focus();
+                AppBridge.set-active-pane(root.pane-index);
+                if root.marquee-finishing { root.finish-marquee(); }
+                root.marquee-tracking = true;
+                root.marquee-active = false;
+                root.marquee-additive = (ev.modifiers.control || (AppBridge.command-shortcuts && ev.modifiers.meta));
+                root.marquee-anchor-x = self.mouse-x - list.viewport-x;
+                root.marquee-anchor-y = self.mouse-y - list.viewport-y;
+                root.marquee-current-x = self.mouse-x;
+                root.marquee-current-y = self.mouse-y;
+                AppBridge.marquee-begin(root.pane-index, root.marquee-additive);
+            }
+            if (ev.kind == PointerEventKind.down
+                && ev.button == PointerEventButton.right) {
+                keys.focus();
+                AppBridge.set-active-pane(root.pane-index);
+                root.begin-gesture(-1, ev.modifiers.shift,
+                    self.absolute-position.x + self.mouse-x
+                        - root.absolute-position.x,
+                    self.absolute-position.y + self.mouse-y
+                        - root.absolute-position.y);
+            }
+            if (ev.kind == PointerEventKind.up
+                && ev.button == PointerEventButton.left
+                && root.marquee-tracking) {
+                root.marquee-current-x = Math.max(0px, Math.min(self.width, self.mouse-x));
+                root.marquee-current-y = Math.max(0px, Math.min(self.height, self.mouse-y));
+                root.marquee-tracking = false;
+                root.marquee-finishing = true;
+            }
+            if (ev.kind == PointerEventKind.up
+                && ev.button == PointerEventButton.right
+                && root.gesture-active && root.gesture-row < 0) {
+                root.track-gesture(
+                    self.absolute-position.x + self.mouse-x
+                        - root.absolute-position.x,
+                    self.absolute-position.y + self.mouse-y
+                        - root.absolute-position.y);
+                root.end-gesture();
+            }
+            if (ev.kind == PointerEventKind.cancel) {
+                if root.marquee-tracking || root.marquee-finishing {
+                    root.finish-marquee();
+                }
+                root.marquee-tracking = false;
+                if root.gesture-active && root.gesture-row < 0 {
+                    root.cancel-gesture();
+                }
+            }
+        }
+        moved => {
+            if (root.marquee-tracking) {
+                root.marquee-current-x = Math.max(0px, Math.min(self.width, self.mouse-x));
+                root.marquee-current-y = Math.max(0px, Math.min(self.height, self.mouse-y));
+                if (Math.max(root.marquee-width, root.marquee-height) >= 4px) {
+                    root.marquee-active = true;
+                }
+            }
+            if root.gesture-active && root.gesture-row < 0 {
+                root.track-gesture(
+                    self.absolute-position.x + self.mouse-x
+                        - root.absolute-position.x,
+                    self.absolute-position.y + self.mouse-y
+                        - root.absolute-position.y);
+            }
+        }
+    }
+
+    if root.marquee-active: Rectangle {
+        z: 8;
+        x: root.marquee-visible-left;
+        y: root.header-height + root.marquee-visible-top;
+        width: root.marquee-visible-right - root.marquee-visible-left;
+        height: root.marquee-visible-bottom - root.marquee-visible-top;
+        background: Pal.clear;
+        clip: true;
+        Rectangle { width: 100%; height: 100%; background: Pal.accent; opacity: 0.12; }
+        for dash[index] in 160: Rectangle {
+            visible: index * 6px < parent.width - Metrics.border-width * 2;
+            x: Metrics.border-width + index * 6px;
+            y: Metrics.border-width;
+            width: 3px;
+            height: Metrics.border-width;
+            background: Pal.accent-line;
+        }
+        for dash[index] in 160: Rectangle {
+            visible: index * 6px < parent.width - Metrics.border-width * 2;
+            x: Metrics.border-width + index * 6px;
+            y: parent.height - Metrics.border-width * 2;
+            width: 3px;
+            height: Metrics.border-width;
+            background: Pal.accent-line;
+        }
+        for dash[index] in 120: Rectangle {
+            visible: index * 6px < parent.height - Metrics.border-width * 2;
+            x: Metrics.border-width;
+            y: Metrics.border-width + index * 6px;
+            width: Metrics.border-width;
+            height: 3px;
+            background: Pal.accent-line;
+        }
+        for dash[index] in 120: Rectangle {
+            visible: index * 6px < parent.height - Metrics.border-width * 2;
+            x: parent.width - Metrics.border-width * 2;
+            y: Metrics.border-width + index * 6px;
+            width: Metrics.border-width;
+            height: 3px;
+            background: Pal.accent-line;
+        }
+    }
+
+    // The full target is enabled only while a native drag is in flight. Four
+    // thin edge targets activate it when a drag enters from another process,
+    // without covering ordinary row pointer input at rest.
+    if root.drop-overlay-active || root.platform-drag-running: DropArea {
+        z: 15;
+        width: root.width;
+        height: root.height;
+        property <int> hover-row: -1;
+        property <FileDropHit> hover-hit;
+
+        changed has-drag => {
+            if (!self.has-drag && !root.platform-drag-running) {
+                root.drop-overlay-active = false;
+                self.hover-row = -1;
+            }
+        }
+        can-drop(event) => {
+            self.hover-hit = root.native-drop-hit(event.position.x, event.position.y);
+            self.hover-row = self.hover-hit.row;
+            return AppBridge.file-drop-can(root.pane-index, self.hover-row,
+                                           event.data, event.proposed-action);
+        }
+        dropped(event) => {
+            let row = root.native-drop-hit(event.position.x, event.position.y).row;
+            self.hover-row = -1;
+            root.drop-overlay-active = false;
+            return AppBridge.file-drop(root.pane-index, row,
+                                       event.data, event.proposed-action);
+        }
+
+        if self.has-drag && self.hover-row < 0: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: Pal.clear;
+            border-width: Metrics.border-width;
+            border-color: Pal.accent-line;
+        }
+        if self.has-drag && self.hover-row >= 0
+            && self.hover-row < root.data.rows.length: Rectangle {
+            x: parent.hover-hit.target-x * 1px - root.absolute-position.x;
+            y: parent.hover-hit.target-y * 1px - root.absolute-position.y;
+            width: parent.hover-hit.target-width * 1px;
+            height: parent.hover-hit.target-height * 1px;
+            background: Pal.file-row-hover;
+            border-width: Metrics.border-width;
+            border-color: Pal.accent-line;
+        }
+    }
+    if AppBridge.native-drop-visible && AppBridge.native-drop-tab < 0
+        && AppBridge.native-drop-pane == root.pane-index
+        && AppBridge.native-drop-path == "" && AppBridge.native-drop-row < 0: Rectangle {
+        z: 16;
+        width: root.width;
+        height: root.height;
+        background: Pal.clear;
+        border-width: Metrics.border-width;
+        border-color: Pal.accent-line;
+    }
+    top-drop-edge := DropEdge {
+        z: 14; x: 0px; y: 0px; width: root.width; height: 4px;
+        pane-index: root.pane-index;
+        activate => { root.drop-overlay-active = true; }
+        finish => { root.drop-overlay-active = false; }
+    }
+    bottom-drop-edge := DropEdge {
+        z: 14; x: 0px; y: root.height - 4px; width: root.width; height: 4px;
+        pane-index: root.pane-index;
+        activate => { root.drop-overlay-active = true; }
+        finish => { root.drop-overlay-active = false; }
+    }
+    left-drop-edge := DropEdge {
+        z: 14; x: 0px; y: 4px; width: 4px; height: root.height - 8px;
+        pane-index: root.pane-index;
+        activate => { root.drop-overlay-active = true; }
+        finish => { root.drop-overlay-active = false; }
+    }
+    right-drop-edge := DropEdge {
+        z: 14; x: root.width - 4px; y: 4px; width: 4px; height: root.height - 8px;
+        pane-index: root.pane-index;
+        activate => { root.drop-overlay-active = true; }
+        finish => { root.drop-overlay-active = false; }
+    }
+
+    // The trail is a visual-only overlay: it never takes the pointer grab
+    // from the list and stays clipped to the file-list area of this pane.
+    if root.gesture-active: Rectangle {
+        z: 19;
+        x: 0px;
+        y: root.header-height;
+        width: root.width;
+        height: root.height - root.header-height;
+        background: Pal.clear;
+        clip: true;
+        Path {
+            x: 0px; y: 0px;
+            width: parent.width; height: parent.height;
+            viewbox-x: 0; viewbox-y: 0;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            commands: root.gesture-trail;
+            stroke: Pal.accent.mix(#FFFFFF, 0.6);
+            stroke-width: 2px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: Pal.clear;
+        }
+    }
+
+    // A compact arrow follows the pointer only while a direction has been
+    // recognized. It contains no user-visible text and uses the active theme.
+    if root.gesture-active && root.gesture-direction != "": Rectangle {
+        z: 20;
+        x: Math.max(0px, Math.min(root.width - self.width,
+                                  root.gesture-x - self.width / 2));
+        y: Math.max(root.header-height, Math.min(root.height - self.height,
+                                                 root.gesture-y - self.height / 2));
+        width: Metrics.row-height;
+        height: Metrics.row-height;
+        border-radius: self.width / 2;
+        border-width: Metrics.border-width;
+        border-color: Pal.accent-line;
+        background: Pal.surface;
+
+        if root.gesture-direction == "right": Path {
+            x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+            commands: "M 2 8 H 14 M 9 3 L 14 8 L 9 13";
+            stroke: Pal.accent-line; stroke-width: Metrics.border-width; fill: Pal.clear;
+        }
+        if root.gesture-direction == "left": Path {
+            x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+            commands: "M 14 8 H 2 M 7 3 L 2 8 L 7 13";
+            stroke: Pal.accent-line; stroke-width: Metrics.border-width; fill: Pal.clear;
+        }
+        if root.gesture-direction == "down": Path {
+            x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+            commands: "M 8 2 V 14 M 3 9 L 8 14 L 13 9";
+            stroke: Pal.accent-line; stroke-width: Metrics.border-width; fill: Pal.clear;
+        }
+        if root.gesture-direction == "up": Path {
+            x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+            commands: "M 8 14 V 2 M 3 7 L 8 2 L 13 7";
+            stroke: Pal.accent-line; stroke-width: Metrics.border-width; fill: Pal.clear;
+        }
+    }
+
+    if !root.data.loading && root.data.rows.length == 0: Text {
+        y: root.header-height + 40px;
+        width: 100%;
+        text: root.data.filter == "" ? Tr.get("empty.folder") : Tr.get("empty.filter");
+        color: Pal.list-muted;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        horizontal-alignment: center;
+    }
+    if root.data.loading: Rectangle {
+        y: root.header-height;
+        width: 100%; height: 3px;
+        background: Pal.surface-sunken;
+        Rectangle {
+            width: Math.max(80px, parent.width * 0.24);
+            height: 100%;
+            background: Pal.accent-line;
+            x: (parent.width - self.width) * loading-progress;
+            property <float> loading-progress: 0;
+            animate loading-progress { duration: 900ms; iteration-count: -1; easing: ease-in-out; }
+            init => { self.loading-progress = 1; }
+        }
+    }
+}

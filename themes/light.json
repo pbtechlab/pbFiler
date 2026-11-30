@@ -1,0 +1,51 @@
+{
+  "id": "light",
+  "name": "Light",
+  "author": "pbtechlab",
+  "base": null,
+  "appearance": "light",
+  "colors": {
+    "window.bg": "#E2E5E9",
+    "surface": "#ECEEF1",
+    "surface.sunken": "#DCE1E7",
+    "sidebar.bg": "#E0E5EB",
+    "toolbar.bg": "#E7EAEE",
+    "input.bg": "#F0F2F4",
+    "border": "#A6AFBB",
+    "border.strong": "#A6AFBB",
+    "accent.line": "#3479BD",
+    "selected.border": "#303740",
+    "text.primary": "#303740",
+    "text.secondary": "#4F5864",
+    "text.muted": "#626C79",
+    "accent": "#0A84FF",
+    "accent.hover": "#0074E8",
+    "list.bg": "#E7EAEE",
+    "list.text": "#303740",
+    "list.row.alt": "#E4E8ED",
+    "list.row.hover": "#AEC6DE",
+    "list.selected": "#0A84FF",
+    "list.selected.text": "#FFFFFF",
+    "danger": "#D92D20",
+    "warning": "#B54708",
+    "success": "#067647",
+    "shadow": "#00000028",
+    "clear": "#00000000"
+  },
+  "metrics": {
+    "font.size": 13,
+    "row.height": 28,
+    "toolbar.height": 42,
+    "tab.height": 32,
+    "status.height": 26,
+    "sidebar.width": 220,
+    "radius": 7,
+    "spacing": 8,
+    "border.width": 1
+  },
+  "fonts": {
+    "ui": "Segoe UI",
+    "list": "Segoe UI",
+    "mono": "Cascadia Mono"
+  }
+}

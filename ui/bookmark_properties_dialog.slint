@@ -1,0 +1,149 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr } from "models.slint";
+import { ToolButton } from "controls.slint";
+import { CheckBox, ComboBox, LineEdit, Palette } from "std-widgets.slint";
+
+export component BookmarkPropertiesDialog inherits Window {
+    title: AppBridge.bookmark-properties-title;
+    background: Pal.surface;
+    preferred-width: 640px; preferred-height: 510px;
+    min-width: 560px; min-height: 470px;
+    default-font-size: Metrics.font-size;
+    default-font-family: Metrics.font-family;
+    property <bool> use-dark-scheme: AppBridge.dark-theme;
+    init => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed use-dark-scheme => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    property <bool> active: AppBridge.bookmark-properties-visible;
+    changed active => {
+        if root.active {
+            name.text = AppBridge.bookmark-properties-name;
+            icon.text = AppBridge.bookmark-properties-icon;
+            path.text = AppBridge.bookmark-properties-path;
+            arguments.text = AppBridge.bookmark-properties-arguments;
+            administrator.checked = AppBridge.bookmark-properties-administrator;
+            root.edited-type = AppBridge.bookmark-properties-type;
+            show-name.checked = AppBridge.bookmark-properties-show-name;
+        }
+    }
+    property <string> edited-type: AppBridge.bookmark-properties-type;
+    property <string> chosen-icon: AppBridge.bookmark-properties-icon;
+    changed chosen-icon => { icon.text = root.chosen-icon; }
+    property <bool> is-group: root.edited-type == "group";
+    property <bool> is-file: root.edited-type == "file";
+    property <int> type-index: root.edited-type == "file" ? 1
+        : root.edited-type == "group" ? 2 : 0;
+    dialog := Rectangle {
+        width: parent.width; height: parent.height; x: 0px; y: 0px;
+        background: Pal.surface;
+        border-width: Metrics.border-width;
+        border-color: Pal.border-strong;
+        border-radius: 0px;
+
+        VerticalLayout {
+            padding: Metrics.spacing * 2;
+            spacing: Metrics.spacing;
+            Text {
+                height: 34px; text: AppBridge.bookmark-properties-title;
+                color: Pal.text-primary; font-size: Metrics.font-size + 3px;
+                font-family: Metrics.font-family; font-weight: 700;
+                vertical-alignment: center;
+            }
+            GridLayout {
+                spacing: Metrics.spacing;
+                Row { Text { width: 80px; horizontal-stretch: 0; text: "名前"; } name := LineEdit { text: AppBridge.bookmark-properties-name; } }
+                Row {
+                    Text { width: 80px; horizontal-stretch: 0; text: ""; }
+                    show-name := CheckBox {
+                        text: Tr.get("bookmark.show_name");
+                        checked: AppBridge.bookmark-properties-show-name;
+                    }
+                }
+                Row {
+                    Text { width: 80px; horizontal-stretch: 0; text: "アイコン"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            width: 30px; height: 30px; background: Pal.input-bg;
+                            border-width: Metrics.border-width; border-color: Pal.border;
+                            Image {
+                                x: 5px; y: 5px; width: 20px; height: 20px;
+                                source: root.is-group
+                                    ? @image-url("../resources/menu_icons/group-folder.svg")
+                                    : AppBridge.bookmark-properties-preview-icon;
+                                image-fit: contain;
+                            }
+                        }
+                        icon := LineEdit {
+                            horizontal-stretch: 1;
+                            enabled: !root.is-group;
+                            text: root.is-group ? "pbFiler（グループ専用）"
+                                : AppBridge.bookmark-properties-icon;
+                            placeholder-text: "既定のOSアイコン（または画像ファイルのパス）";
+                        }
+                        ToolButton {
+                            label: Tr.get("bookmark.open_icon");
+                            enabled: !root.is-group;
+                            clicked => { icon.text = AppBridge.bookmark-properties-browse(icon.text); }
+                        }
+                    }
+                }
+                Row {
+                    Text { width: 80px; horizontal-stretch: 0; text: ""; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        ToolButton {
+                            label: Tr.get("icons.builtin") + "...";
+                            enabled: !root.is-group;
+                            clicked => { AppBridge.bookmark-properties-material(icon.text); }
+                        }
+                        ToolButton {
+                            label: Tr.get("icons.reset");
+                            enabled: !root.is-group;
+                            clicked => { icon.text = AppBridge.bookmark-properties-icon-reset(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+                Row {
+                    Text { width: 80px; horizontal-stretch: 0; text: "タイプ"; }
+                    type := ComboBox {
+                        model: ["フォルダー", "ファイル", "グループフォルダー"];
+                        current-index: root.type-index;
+                        selected(value) => {
+                            root.edited-type = self.current-index == 1 ? "file"
+                                : self.current-index == 2 ? "group" : "folder";
+                        }
+                    }
+                }
+                Row { Text { width: 80px; horizontal-stretch: 0; text: "パス"; } path := LineEdit { enabled: !root.is-group; text: AppBridge.bookmark-properties-path; } }
+                Row { Text { width: 80px; horizontal-stretch: 0; text: "引数"; } arguments := LineEdit { enabled: root.is-file; text: AppBridge.bookmark-properties-arguments; } }
+                Row {
+                    Text { width: 80px; horizontal-stretch: 0; text: "管理者権限"; }
+                    administrator := CheckBox {
+                        enabled: root.is-file;
+                        text: "管理者として実行";
+                        checked: root.is-file && AppBridge.bookmark-properties-administrator;
+                    }
+                }
+            }
+            Rectangle { vertical-stretch: 1; background: Pal.clear; }
+            HorizontalLayout {
+                alignment: end; spacing: 8px;
+                ToolButton { label: "キャンセル"; clicked => {
+                    AppBridge.bookmark-properties-close(false, "", "", "", "", "", false, true);
+                } }
+                ToolButton { label: "OK"; active: true; clicked => {
+                    AppBridge.bookmark-properties-close(true, name.text,
+                        root.is-group ? "" : icon.text, root.edited-type,
+                        root.is-group ? "" : path.text,
+                        root.is-file ? arguments.text : "",
+                        root.is-file && administrator.checked, show-name.checked);
+                } }
+            }
+        }
+    }
+}

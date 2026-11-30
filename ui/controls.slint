@@ -1,0 +1,290 @@
+import { Pal, Metrics } from "theme.slint";
+import { Tr } from "models.slint";
+import { ComboBox, Switch, Slider } from "std-widgets.slint";
+
+export component ToolButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <string> icon-kind;
+    in property <bool> enabled: true;
+    in property <bool> active;
+    in property <length> compact-width: 34px;
+    callback clicked();
+
+    height: 30px;
+    width: root.label == "" ? root.compact-width : Math.max(64px, content.preferred-width + 18px);
+    border-radius: Metrics.radius;
+    border-width: Metrics.border-width;
+    border-color: area.pressed ? Pal.selected-border
+        : root.active ? Pal.accent-line : Pal.border;
+    background: area.pressed ? Pal.selected
+        : root.active ? Pal.row-hover
+        : area.has-hover ? Pal.surface-sunken : Pal.clear;
+
+    content := HorizontalLayout {
+        visible: root.icon-kind == "" && root.icon != "";
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: root.label == "" ? 0px : 6px;
+        alignment: center;
+        Text {
+            visible: root.icon != "" && root.icon-kind == "";
+            text: root.icon;
+            color: !root.enabled ? Pal.text-muted : area.pressed ? Pal.selected-text : Pal.text-primary;
+            font-size: Metrics.font-size + 2px;
+            font-family: Metrics.font-family;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            visible: root.label != "";
+            text: root.label;
+            color: !root.enabled ? Pal.text-muted : area.pressed ? Pal.selected-text : Pal.text-primary;
+            font-size: Metrics.font-size;
+            font-family: Metrics.font-family;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    if root.icon-kind == "" && root.icon == "": Text {
+        x: 8px;
+        y: 0px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.label;
+        color: !root.enabled ? Pal.text-muted
+            : area.pressed ? Pal.selected-text : Pal.text-primary;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    // Keep navigation glyphs out of the content layout. Their geometry and
+    // origin are shared so every glyph is optically centred in its button.
+    if root.icon-kind != "": Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 18;
+        viewbox-height: 18;
+        commands: root.icon-kind == "back"
+            ? "M 10.5 3 L 4.5 9 L 10.5 15 M 5 9 H 14"
+            : root.icon-kind == "forward"
+            ? "M 7.5 3 L 13.5 9 L 7.5 15 M 13 9 H 4"
+            : root.icon-kind == "up"
+            ? "M 3 8.5 L 9 2.5 L 15 8.5 M 9 3 V 15.5"
+            : "M 14.5 8 A 5.5 5.5 0 1 0 13 13 M 14.5 8 V 3.5 M 14.5 8 H 10";
+        stroke: !root.enabled ? Pal.text-muted
+            : area.pressed ? Pal.selected-text : Pal.text-secondary;
+        stroke-width: Metrics.border-width;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: Pal.clear;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component LineField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> live;
+    in property <length> leading-space;
+    in property <bool> select-on-first-click;
+    in property <string> font-family: Metrics.font-family;
+    callback accepted(string);
+    callback edited(string);
+    callback key-event(KeyEvent) -> EventResult;
+    key-event(ev) => { reject }
+    public function focus-input() { input.focus(); }
+    public function select-all() { input.select-all(); }
+    public function clear-input-focus() { input.clear-focus(); }
+    out property <bool> has-focus: input.has-focus;
+
+    height: 30px;
+    border-radius: Metrics.radius;
+    border-width: Metrics.border-width;
+    border-color: input.has-focus ? Pal.accent-line : Pal.border;
+    background: Pal.input-bg;
+
+    if input.text == "" && !input.has-focus: Text {
+        x: 9px + root.leading-space;
+        width: parent.width - 18px - root.leading-space;
+        height: 100%;
+        text: root.placeholder;
+        color: Pal.text-muted;
+        font-size: Metrics.font-size;
+        font-family: root.font-family;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    edit-menu := ContextMenuArea {
+        width: 100%; height: 100%;
+        Menu {
+            MenuItem { title: Tr.get("action.undo"); activated => { input.undo(); } }
+            MenuItem { title: Tr.get("action.redo"); activated => { input.redo(); } }
+            MenuSeparator { }
+            MenuItem { title: Tr.get("action.cut"); activated => { input.cut(); } }
+            MenuItem { title: Tr.get("action.copy"); activated => { input.copy(); } }
+            MenuItem { title: Tr.get("action.paste"); activated => { input.paste(); } }
+            MenuSeparator { }
+            MenuItem { title: Tr.get("action.select_all"); activated => { input.select-all(); } }
+        }
+        input := TextInput {
+            x: 9px + root.leading-space;
+            width: parent.width - 18px - root.leading-space;
+            height: 100%;
+            color: Pal.text-primary;
+            selection-background-color: Pal.accent;
+            selection-foreground-color: Pal.selected-text;
+            font-size: Metrics.font-size;
+            font-family: root.font-family;
+            single-line: true;
+            vertical-alignment: center;
+            accepted => { root.accepted(self.text); }
+            key-pressed(ev) => { root.key-event(ev) }
+            changed text => {
+                if (root.live) { root.edited(self.text); }
+            }
+        }
+        if root.select-on-first-click && !input.has-focus: TouchArea {
+            x: input.x; y: input.y; width: input.width; height: input.height;
+            mouse-cursor: MouseCursor.text;
+            clicked => { input.focus(); input.select-all(); }
+        }
+    }
+}
+
+export component Separator inherits Rectangle {
+    background: Pal.border;
+    height: Metrics.border-width;
+}
+
+// Preserve native keyboard, focus and popup handling while drawing opaque
+// outlines over the standard widgets' translucent borders.
+export component ThemedComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    callback selected();
+    height: Math.max(32px, Metrics.row-height + 4px);
+    min-width: native.min-width;
+    forward-focus: native;
+    native := ComboBox {
+        width: parent.width; height: parent.height;
+        model: root.model;
+        current-index <=> root.current-index;
+        selected => { root.selected(); }
+    }
+    Rectangle {
+        width: parent.width; height: parent.height;
+        border-radius: 3px;
+        border-width: Metrics.border-width;
+        border-color: native.has-focus ? Pal.accent-line : Pal.border-strong;
+        background: Pal.clear;
+    }
+}
+
+export component ThemedSlider inherits Rectangle {
+    in property <float> minimum;
+    in property <float> maximum;
+    in-out property <float> value;
+    callback changed(float);
+    min-width: 100px;
+    height: 30px;
+    forward-focus: native;
+    native := Slider {
+        width: parent.width;
+        height: parent.height;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        value <=> root.value;
+        opacity: 0;
+        changed(value) => { root.changed(value); }
+    }
+    Rectangle {
+        x: 8px; y: (parent.height - self.height) / 2;
+        width: parent.width - 16px; height: 4px;
+        border-radius: 2px;
+        background: Pal.text-muted;
+        Rectangle {
+            height: parent.height;
+            width: parent.width * Math.clamp((root.value - root.minimum)
+                / Math.max(1, root.maximum - root.minimum), 0, 1);
+            x: 0px; y: 0px;
+            border-radius: 2px;
+            background: Pal.accent-line;
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) * Math.clamp((root.value - root.minimum)
+            / Math.max(1, root.maximum - root.minimum), 0, 1);
+        y: (parent.height - self.height) / 2;
+        width: 16px; height: 16px;
+        border-radius: 8px;
+        border-width: Metrics.border-width;
+        border-color: native.has-focus ? Pal.accent-line : Pal.text-muted;
+        background: Pal.surface;
+        Rectangle {
+            x: 3px; y: 3px; width: 10px; height: 10px;
+            border-radius: 5px;
+            background: Pal.accent-line;
+        }
+    }
+}
+
+export component ThemedSwitch inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    callback toggled();
+    height: Math.max(20px, Metrics.font-size + 2px);
+    min-width: native.min-width;
+    forward-focus: native;
+    native := Switch {
+        x: 0px; y: 0px;
+        width: parent.width; height: parent.height;
+        opacity: 0;
+        text: root.text;
+        checked <=> root.checked;
+        toggled => { root.toggled(); }
+    }
+    Rectangle {
+        x: 0px;
+        width: 40px; height: 20px;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.height / 2;
+        border-width: Metrics.border-width;
+        border-color: root.checked ? Pal.selected-border
+            : native.has-focus ? Pal.accent-line : Pal.border-strong;
+        background: root.checked ? Pal.selected : Pal.input-bg;
+        Rectangle {
+            x: root.checked ? parent.width - self.width - 4px : 4px;
+            y: (parent.height - self.height) / 2;
+            width: 12px; height: 12px;
+            border-radius: self.height / 2;
+            background: root.checked ? Pal.selected-text : Pal.border-strong;
+        }
+    }
+    Text {
+        x: 52px; y: 0px;
+        width: Math.max(0px, parent.width - self.x);
+        height: parent.height;
+        text: root.text;
+        color: Pal.text-primary;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+}

@@ -1,0 +1,147 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr } from "models.slint";
+import { ToolButton } from "controls.slint";
+import { ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
+
+export component IconPickerDialog inherits Window {
+    title: Tr.get("icons.builtin");
+    preferred-width: 820px; preferred-height: 620px;
+    min-width: 720px; min-height: 540px;
+    default-font-size: Metrics.font-size;
+    default-font-family: Metrics.font-family;
+    background: Pal.surface;
+    in property <bool> dark: AppBridge.dark-theme;
+    init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    property <[string]> material-categories: [Tr.get("icons.all"), Tr.get("icons.files"), Tr.get("icons.folders")];
+    property <[string]> openmoji-categories: [Tr.get("icons.all"), Tr.get("icons.smileys-emotion"), Tr.get("icons.people-body"),
+        Tr.get("icons.animals-nature"), Tr.get("icons.food-drink"), Tr.get("icons.travel-places"),
+        Tr.get("icons.activities"), Tr.get("icons.objects"), Tr.get("icons.symbols"),
+        Tr.get("icons.flags"), Tr.get("icons.component"), Tr.get("icons.extras-openmoji"), Tr.get("icons.extras-unicode")];
+    property <[string]> material-variants: [Tr.get("icons.all_variants"), Tr.get("icons.standard"),
+        Tr.get("icons.light"), Tr.get("icons.open"), Tr.get("icons.clone")];
+    property <[string]> openmoji-variants: [Tr.get("icons.all_variants"), Tr.get("icons.color"), Tr.get("icons.black")];
+    function filter() {
+        AppBridge.icon-picker-filter(search.text, category.current-index,
+            variant.current-index, sort.current-index);
+    }
+    VerticalLayout {
+        padding: 16px; spacing: 10px;
+        Text {
+            text: Tr.get("icons.builtin");
+            font-size: Metrics.font-size + 3px; font-weight: 700;
+            color: Pal.text-primary; height: 30px;
+        }
+        Rectangle {
+            height: 32px;
+            border-width: 1px; border-color: Pal.text-muted; background: Pal.surface;
+            collection := ComboBox {
+                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                model: ["Material Icon Theme", "OpenMoji"];
+                current-index: AppBridge.icon-picker-collection;
+                selected => { AppBridge.icon-picker-collection-change(self.current-index); }
+            }
+        }
+        Rectangle {
+            height: 32px;
+            border-width: 1px; border-color: Pal.text-muted; background: Pal.surface;
+            search := LineEdit {
+                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                placeholder-text: Tr.get("icons.search");
+                text: AppBridge.icon-picker-query;
+                edited => { root.filter(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                height: 32px; horizontal-stretch: 1;
+                border-width: 1px; border-color: Pal.text-muted; background: Pal.surface;
+                category := ComboBox {
+                    x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                    model: AppBridge.icon-picker-collection == 0 ? root.material-categories : root.openmoji-categories;
+                    current-index <=> AppBridge.icon-picker-category;
+                    selected => { root.filter(); }
+                }
+            }
+            Rectangle {
+                height: 32px; horizontal-stretch: 1;
+                border-width: 1px; border-color: Pal.text-muted; background: Pal.surface;
+                variant := ComboBox {
+                    x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                    model: AppBridge.icon-picker-collection == 0 ? root.material-variants : root.openmoji-variants;
+                    current-index <=> AppBridge.icon-picker-variant;
+                    selected => { root.filter(); }
+                }
+            }
+            Rectangle {
+                height: 32px; horizontal-stretch: 1;
+                border-width: 1px; border-color: Pal.text-muted; background: Pal.surface;
+                sort := ComboBox {
+                    x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                    model: [Tr.get("icons.ascending"), Tr.get("icons.descending")];
+                    current-index <=> AppBridge.icon-picker-sort;
+                    selected => { root.filter(); }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            border-width: Metrics.border-width; border-color: Pal.text-muted;
+            background: Pal.surface-sunken;
+            ListView {
+                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                for row in AppBridge.icon-picker-rows: Rectangle {
+                    height: 86px;
+                    HorizontalLayout {
+                        padding: 4px; spacing: 4px; alignment: start;
+                        for icon in row.icons: Rectangle {
+                            width: (parent.width - 28px) / 6;
+                            height: 78px;
+                            border-radius: 3px;
+                            border-width: AppBridge.icon-picker-selected == icon.reference ? 1px : 0px;
+                            border-color: Pal.selected-border;
+                            background: AppBridge.icon-picker-selected == icon.reference ? Pal.selected
+                                : hit.has-hover ? Pal.row-hover : Pal.surface;
+                            accessible-role: button;
+                            accessible-label: icon.name;
+                            Image {
+                                x: (parent.width - 32px) / 2; y: 7px;
+                                width: 32px; height: 32px;
+                                source: AppBridge.icon-picker-image(icon.reference);
+                                image-fit: contain;
+                            }
+                            Text {
+                                x: 4px; y: 44px; width: parent.width - 8px; height: 30px;
+                                text: icon.name; font-size: Metrics.font-size;
+                                horizontal-alignment: center; vertical-alignment: center;
+                                wrap: word-wrap; overflow: elide;
+                                color: AppBridge.icon-picker-selected == icon.reference
+                                    ? Pal.selected-text : Pal.text-primary;
+                            }
+                            hit := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { AppBridge.icon-picker-select(icon.reference); }
+                                double-clicked => {
+                                    AppBridge.icon-picker-select(icon.reference);
+                                    AppBridge.icon-picker-close(true);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text {
+            height: 36px; text: AppBridge.icon-picker-status;
+            color: Pal.text-secondary; wrap: word-wrap; font-size: Metrics.font-size;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Image { width: 32px; height: 32px; source: AppBridge.icon-picker-image(AppBridge.icon-picker-selected); image-fit: contain; }
+            Text { text: AppBridge.icon-picker-selected; color: Pal.text-primary; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+            ToolButton { label: Tr.get("action.cancel"); clicked => { AppBridge.icon-picker-close(false); } }
+            ToolButton { label: Tr.get("action.ok"); active: true; enabled: AppBridge.icon-picker-selected != ""; clicked => { AppBridge.icon-picker-close(true); } }
+        }
+    }
+}

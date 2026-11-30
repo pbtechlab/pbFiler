@@ -1,0 +1,534 @@
+export struct FileErrorDetail { label: string, path: string, quit-id: int, quit-owner: bool, quit-status: string }
+
+export struct DriveInfo {
+    label: string,
+    path: string,
+    icon: image,
+    has-icon: bool,
+}
+
+export struct FileRow {
+    name: string,
+    path: string,
+    identity: string,
+    kind: string,
+    size: string,
+    size-all: string,
+    modified: string,
+    created: string,
+    artist: string,
+    author: string,
+    comment: string,
+    directory: bool,
+    selected: bool,
+    focused: bool,
+    cut: bool,
+    hidden: bool,
+    has-thumbnail: bool,
+    thumbnail: image,
+    volume: bool,
+    volume-kind: string,
+    volume-summary: string,
+    volume-used-ratio: float,
+}
+
+export struct ColumnInfo {
+    id: string,
+    label: string,
+    width: float,
+    visible: bool,
+    sort-index: int,
+}
+
+export struct BookmarkOrganizerRow {
+    id: string,
+    title: string,
+    path: string,
+    kind: string,
+    depth: int,
+}
+
+export struct TabInfo {
+    id: string,
+    title: string,
+    active: bool,
+    pinned: bool,
+    has-color: bool,
+    color: color,
+    content-width: float,
+    offset-px: float,
+}
+
+export struct Crumb {
+    label: string,
+    path: string,
+}
+
+export struct BookmarkInfo {
+    id: string,
+    title: string,
+    show-name: bool,
+    path: string,
+    kind: string,
+    parent-id: string,
+    root-index: int,
+    bar-width: float,
+    has-icon: bool,
+    icon: image,
+}
+
+// One row in the pane-local sidebar. C++ owns the ordering, expansion and
+// selection state; Slint only renders the row and forwards user intent.
+// `kind` is a stable, non-localized identifier such as folder, drive, home,
+// desktop, document, download, bookmark or section.
+export struct SidebarEntry {
+    id: string,
+    label: string,
+    path: string,
+    kind: string,
+    depth: int,
+    expandable: bool,
+    expanded: bool,
+    selected: bool,
+    cut: bool,
+    disabled: bool,
+}
+
+// All visible text is supplied by C++ so language changes and bookmark names
+// do not require literals in the Slint view. `mode` is tree, bookmarks or
+// search and is deliberately not mutated by the UI.
+export struct SidebarData {
+    visible: bool,
+    mode: string,
+    tree-label: string,
+    tree-tip: string,
+    bookmarks-label: string,
+    bookmarks-tip: string,
+    search-label: string,
+    search-tip: string,
+    search-root: string,
+    search-running: bool,
+    search-focus-token: int,
+    width-px: float,
+    empty-label: string,
+    entries: [SidebarEntry],
+    focus-index: int,
+    focus-token: int,
+}
+
+// Result of hit-testing a native desktop file drag in window-local logical
+// coordinates. `row == -1` means the pane's current folder background.
+export struct FileDropHit {
+    valid: bool,
+    target-x: float,
+    target-y: float,
+    target-width: float,
+    target-height: float,
+    pane: int,
+    row: int,
+    tab: bool,
+    tab-index: int,
+    path: string,
+    bookmark: bool,
+    bookmark-parent: string,
+    bookmark-target: string,
+    bookmark-after: bool,
+    bookmark-x: float,
+    bookmark-y: float,
+    bookmark-width: float,
+    bookmark-height: float,
+}
+
+export struct TransferInfo {
+    id: string,
+    title: string,
+    message: string,
+    progress: float,
+    indeterminate: bool,
+    cancellable: bool,
+}
+
+export struct PaneData {
+    drive-path: string,
+    index: int,
+    address: string,
+    address-tab-id: string,
+    address-reset-token: int,
+    filter: string,
+    status: string,
+    rows: [FileRow],
+    columns: [ColumnInfo],
+    tabs: [TabInfo],
+    crumbs: [Crumb],
+    bookmarks: [BookmarkInfo],
+    bookmark-root-count: int,
+    loading: bool,
+    focus-row: int,
+    reveal-token: int,
+    scroll-x: float,
+    scroll-y: float,
+    view-token: int,
+    rename-row: int,
+    rename-name: string,
+    rename-select-length: int,
+    rename-token: int,
+    total-count: int,
+    volume-overview: bool,
+    can-back: bool,
+    can-forward: bool,
+    sort-index: int,
+    sort-ascending: bool,
+    tabs-content-width: float,
+    sidebar: SidebarData,
+}
+
+// A settings row is fully described by C++. Slint never interprets the value
+// beyond selecting the requested editor kind and forwarding the next value.
+export struct SettingRow {
+    disabled: bool,
+    id: string,
+    label: string,
+    description: string,
+    value: string,
+    value-label: string,
+    next-value: string,
+    kind: string,
+    category: string,
+    category-index: int,
+    options: [string],
+    option-values: [string],
+    selected-index: int,
+    minimum: int,
+    maximum: int,
+}
+
+export struct MacroRow {
+    name: string,
+    description: string,
+    language: string,
+    shortcut: string,
+    menu: string,
+    path: string,
+    diagnostic: string,
+    enabled: bool,
+    user-macro: bool,
+}
+
+export struct MacroMenuItem {
+    label: string,
+    description: string,
+    icon: image,
+    has-icon: bool,
+    macro-index: int,
+    enabled: bool,
+}
+
+export struct MacroMenuGroup {
+    label: string,
+    items: [MacroMenuItem],
+}
+
+export struct MacroMenuEdit {
+    name: string,
+    path: string,
+    visible: bool,
+    category: string,
+    category-placeholder: string,
+    icon-path: string,
+    description: string,
+    description-placeholder: string,
+    shortcut: string,
+    gesture: string,
+    can-move-up: bool,
+    can-move-down: bool,
+}
+
+export struct MaterialIconInfo {
+    reference: string,
+    name: string,
+}
+
+export struct MaterialIconGridRow {
+    icons: [MaterialIconInfo],
+}
+
+// One visual line of the macro dropdown-menu tree editor. `kind` is either
+// "macro" (a leaf) or "category" (a submenu, the group equivalent of the
+// bookmark organizer). `macro-index` is -1 for category rows.
+export struct MacroMenuTreeRow {
+    id: string,
+    title: string,
+    kind: string,
+    depth: int,
+    visible: bool,
+    macro-index: int,
+}
+
+export global Tr {
+    in-out property <int> revision;
+    pure callback lookup(string) -> string;
+    pure public function get(key: string) -> string {
+        root.revision;
+        return root.lookup(key);
+    }
+}
+
+export global AppBridge {
+    in-out property <bool> command-shortcuts: false;
+    in-out property <bool> shift-pressed;
+    in-out property <string> path-font-family;
+    in-out property <float> ghost-opacity: 0.85;
+    in-out property <[PaneData]> panes;
+    in-out property <int> active-pane;
+    in-out property <int> pane-count: 1;
+    in-out property <bool> dark-theme;
+    in-out property <string> window-title: "pbFiler";
+    in-out property <image> folder-icon;
+    in-out property <int> icon-revision;
+    pure callback item-icon(string, int) -> image;
+    in-out property <[DriveInfo]> drives;
+    in-out property <[DriveInfo]> removable-drives;
+    in-out property <[DriveInfo]> native-menu-removable-drives;
+    in-out property <bool> windows-platform;
+    in-out property <bool> drive-bar-visible: true;
+    in-out property <bool> bookmark-bar-visible: true;
+    in-out property <bool> native-menu-drive-bar-visible: true;
+    in-out property <bool> native-menu-bookmark-bar-visible: true;
+    in-out property <int> native-menu-pane-count: 1;
+    in-out property <bool> folder-options-visible;
+    in-out property <string> folder-options-title;
+    in-out property <bool> folder-show-hidden: true;
+    in-out property <bool> folder-show-extensions: true;
+    in-out property <bool> folder-folders-first: true;
+    in-out property <int> folder-options-revision;
+    callback folder-options-change(string, bool);
+    callback folder-options-apply();
+    callback folder-options-close(bool);
+    in-out property <string> tab-overflow-mode: "wrap";
+    in-out property <string> tab-width-mode: "fixed";
+    in-out property <bool> reverse-tab-buttons;
+    in-out property <bool> hide-tab-pin;
+    in-out property <bool> dialog-visible;
+    in-out property <string> dialog-kind;
+    in-out property <string> dialog-title;
+    in-out property <string> dialog-message;
+    in-out property <[FileErrorDetail]> file-error-details;
+    in-out property <bool> file-quit-pending;
+    callback quit-file-user(int);
+    callback reveal-error-path(string);
+    in-out property <string> dialog-input;
+    in-out property <bool> dialog-input-visible;
+    in-out property <string> dialog-secondary-input;
+    in-out property <bool> dialog-secondary-visible;
+    in-out property <string> dialog-secondary-placeholder;
+    in-out property <string> dialog-option-label;
+    in-out property <bool> dialog-option-visible;
+    in-out property <bool> dialog-option-checked;
+    in-out property <bool> settings-visible;
+    in-out property <string> settings-title;
+    in-out property <[SettingRow]> settings-rows;
+    pure callback settings-category-count(string) -> int;
+    in-out property <bool> macro-visible;
+    in-out property <string> macro-title;
+    in-out property <string> macro-status;
+    in-out property <[MacroRow]> macros;
+    in-out property <[MacroMenuItem]> macro-menu-flat-items;
+    in-out property <[MacroMenuGroup]> macro-menu-groups;
+    in-out property <[MacroMenuItem]> native-menu-macro-flat-items;
+    in-out property <[MacroMenuGroup]> native-menu-macro-groups;
+    in-out property <[MacroMenuEdit]> macro-menu-edit;
+    in-out property <[MacroMenuTreeRow]> macro-menu-tree-rows;
+    in-out property <int> macro-menu-tree-selected: -1;
+    in-out property <bool> column-settings-visible;
+    in-out property <string> column-settings-title;
+    in-out property <[ColumnInfo]> column-settings-columns;
+    in-out property <int> column-settings-selected: -1;
+    in-out property <bool> bookmark-organizer-visible;
+    in-out property <string> bookmark-organizer-title;
+    in-out property <string> bookmark-transfer-status;
+    in-out property <bool> bookmark-import-busy;
+    in-out property <[BookmarkOrganizerRow]> bookmark-organizer-rows;
+    in-out property <int> bookmark-organizer-selected: -1;
+    in-out property <bool> bookmark-properties-visible;
+    in-out property <string> bookmark-properties-title;
+    in-out property <string> bookmark-properties-name;
+    in-out property <bool> bookmark-properties-show-name: true;
+    in-out property <string> bookmark-properties-icon;
+    in-out property <string> bookmark-properties-type;
+    in-out property <string> bookmark-properties-path;
+    in-out property <string> bookmark-properties-arguments;
+    in-out property <bool> bookmark-properties-administrator;
+    in-out property <image> bookmark-properties-preview-icon;
+    in-out property <bool> icon-picker-visible;
+    in-out property <[MaterialIconGridRow]> icon-picker-rows;
+    in-out property <string> icon-picker-selected;
+    in-out property <string> icon-picker-status;
+    in-out property <string> icon-picker-query;
+    in-out property <int> icon-picker-category;
+    in-out property <int> icon-picker-variant;
+    in-out property <int> icon-picker-sort;
+    in-out property <int> icon-picker-collection;
+    in-out property <int> macro-selected: -1;
+    in-out property <bool> macro-running;
+    in-out property <bool> macro-can-run;
+    in-out property <bool> operation-visible;
+    in-out property <bool> can-undo;
+    in-out property <bool> can-redo;
+    in-out property <bool> native-history-menu;
+    in-out property <string> undo-title;
+    in-out property <string> redo-title;
+    in-out property <string> operation-title;
+    in-out property <string> operation-message;
+    in-out property <float> operation-progress;
+    in-out property <bool> operation-indeterminate;
+    in-out property <bool> operation-cancellable;
+    in-out property <[TransferInfo]> transfers;
+    callback transfer-cancel(string);
+    in-out property <bool> native-drag-active;
+    in-out property <bool> native-bookmark-dragging;
+    in-out property <bool> native-drag-ghost-visible;
+    in-out property <float> native-drag-x;
+    in-out property <float> native-drag-y;
+    in-out property <string> native-source-label;
+    in-out property <string> native-source-path;
+    in-out property <string> native-bookmark-parent;
+    in-out property <string> native-bookmark-target;
+    in-out property <bool> native-bookmark-after;
+    in-out property <bool> native-drop-visible;
+    in-out property <int> native-drop-pane: -1;
+    in-out property <int> native-drop-row: -1;
+    in-out property <int> native-drop-tab: -1;
+    in-out property <string> native-drop-path;
+    in-out property <string> native-drop-effect;
+    in-out property <string> toast-text;
+    in-out property <bool> toast-visible;
+
+    callback navigate(int, string);
+    callback back(int);
+    callback forward(int);
+    callback up(int);
+    callback refresh(int);
+    callback filter(int, string);
+    callback sort(int, int);
+    callback column-toggle(int, string, bool);
+    callback column-move(int, int, int);
+    callback column-resize(int, string, int);
+    callback column-autofit(int, string);
+    callback column-settings-open(int);
+    callback column-settings-select(int);
+    callback column-settings-move(int, int);
+    callback column-settings-toggle(int, bool);
+    callback column-settings-width(int, int);
+    callback column-settings-all(bool);
+    callback column-settings-copy();
+    callback column-settings-paste();
+    callback column-settings-reset();
+    callback column-settings-close(bool);
+    callback row-click(int, int, bool, bool, bool, float, float, bool);
+    callback row-release(int, int, bool, bool, bool);
+    callback file-pointer-active(int, string);
+    callback rename-click-cancel();
+    callback file-viewport(int, string, float, float);
+    callback rename-edited(int, int, string);
+    callback rename-submit(int, int, string) -> bool;
+    callback rename-cancel(int, int);
+    callback marquee-begin(int, bool);
+    callback marquee-item(int, int, bool);
+    callback marquee-end(int);
+    callback row-open(int, int);
+    callback row-context(int, int, bool);
+    callback background-context(int, bool);
+    callback file-drag-start(int, int, bool);
+    callback file-drop-can(int, int, data-transfer, DragAction) -> DragAction;
+    callback file-drop(int, int, data-transfer, DragAction) -> DragAction;
+    callback mouse-gesture(int, string);
+    callback thumbnail-range(int, int, int);
+    callback key(int, string, bool, bool, bool) -> bool;
+    callback tab-new(int);
+    callback tab-close(int, int);
+    callback tab-activate(int, int);
+    callback tab-drop-index(int, float) -> int;
+    callback tab-move(int, int, int);
+    callback tab-file-drag-start(int, int);
+    callback tab-pin(int, int, bool);
+    callback tab-context(int, int);
+    callback action(int, string);
+    callback safely-remove-drive(string);
+    callback map-network-drive();
+    callback disconnect-network-drive();
+    callback command(int, string);
+    callback set-active-pane(int);
+    callback set-pane-count(int);
+    callback sidebar-mode(int, string);
+    callback sidebar-focus-current(int);
+    callback sidebar-click(int, string, string);
+    callback sidebar-toggle(int, string);
+    callback sidebar-context(int, string);
+    callback sidebar-file-drag-start(int, string, bool);
+    callback sidebar-search(int, string, string, bool, bool, bool, bool, bool, bool);
+    callback sidebar-search-cancel(int);
+    callback sidebar-search-clear(int);
+    callback sidebar-resize(int, float);
+    callback sidebar-visible(int, bool);
+    callback bookmark-open(int, string);
+    callback bookmark-add(int, string);
+    // pane, parent-id ("" = bookmark bar root), target-id ("" = append),
+    // insert-after
+    callback bookmark-add-folder(int, string, string, bool);
+    callback bookmark-target-at(int, float, float, float, float, float) -> FileDropHit;
+    callback bookmark-new-group(int, string);
+    callback bookmark-rename(int, string);
+    callback bookmark-remove(int, string);
+    callback bookmark-move(int, string, string);
+    callback bookmark-bar-move(int, int, int);
+    callback bookmark-bar-drop(int, string, string, bool, bool);
+    callback bookmark-drag-visual(bool, string, int);
+    callback bookmark-properties(int, string);
+    callback bookmark-properties-browse(string) -> string;
+    callback bookmark-properties-material(string);
+    callback bookmark-properties-icon-reset() -> string;
+    callback bookmark-measured(string, float);
+    callback icon-picker-filter(string, int, int, int);
+    callback icon-picker-collection-change(int);
+    pure callback icon-picker-image(string) -> image;
+    callback icon-picker-select(string);
+    callback icon-picker-close(bool);
+    callback bookmark-properties-close(bool, string, string, string, string, string, bool, bool);
+    callback bookmark-organize(int);
+    callback bookmark-organizer-select(int);
+    callback bookmark-organizer-move(int, int);
+    callback bookmark-organizer-drop(string, string, bool, bool);
+    pure callback bookmark-children([BookmarkInfo], string) -> [BookmarkInfo];
+    callback bookmark-organizer-indent(int);
+    callback bookmark-organizer-add(string);
+    callback bookmark-organizer-new-separator(string);
+    callback bookmark-organizer-remove();
+    callback bookmark-organizer-remove-all();
+    callback bookmark-organizer-save();
+    callback bookmark-organizer-load();
+    callback bookmark-organizer-close(bool);
+    callback dialog-result(bool, string, string, bool);
+    callback setting-change(string, string);
+    callback settings-close(bool);
+    callback macro-select(int);
+    callback macro-run(int);
+    callback macro-rescan();
+    callback macro-close();
+    callback macro-cancel();
+    callback macro-set-menu-visible(int, bool);
+    callback macro-set-menu-order(int, int);
+    callback macro-set-menu-category(int, string);
+    callback macro-set-menu-icon(int, string);
+    callback macro-choose-icon(int, bool);
+    callback macro-bindings-apply(int, string, string);
+    pure callback macro-bindings-warning(int, string, string) -> string;
+    pure callback macro-shortcut-capture(string, bool, bool, bool) -> string;
+    callback macro-set-menu-description(int, string);
+    callback macro-menu-tree-select(int);
+    callback macro-menu-tree-move(int, int);
+    callback macro-menu-tree-indent(int);
+    callback macro-menu-tree-toggle(int);
+    callback macro-menu-tree-add-category();
+    callback macro-menu-tree-rename(int, string);
+    callback operation-cancel();
+}

@@ -1,0 +1,551 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr, PaneData, FileDropHit } from "models.slint";
+
+// A compact icon-only action used inside a tab. Visible labels remain in the
+// model/Tr; these shapes avoid an icon-font dependency.
+component TabAction inherits Rectangle {
+    in property <string> kind;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <string> accessible-name;
+    callback clicked();
+
+    width: 20px;
+    height: 20px;
+    border-radius: Metrics.radius;
+    background: hit.pressed ? Pal.selected
+        : hit.has-hover && root.enabled ? Pal.surface-sunken : Pal.clear;
+    opacity: 1;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.accessible-name;
+
+    if root.kind == "close": Path {
+        x: 6px; y: 6px; width: 8px; height: 8px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 8; viewbox-height: 8;
+        commands: "M 0.8 0.8 L 7.2 7.2 M 7.2 0.8 L 0.8 7.2";
+        stroke: hit.pressed ? Pal.selected-text : Pal.text-muted;
+        stroke-width: Metrics.border-width;
+        fill: Pal.clear;
+    }
+
+    if root.kind == "pin": Path {
+        x: 5px; y: 4px; width: 10px; height: 12px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 10; viewbox-height: 12;
+        commands: "M 2 1 H 8 L 7 4 L 9 6 H 1 L 3 4 Z M 5 6 V 11";
+        stroke: hit.pressed ? Pal.selected-text
+            : root.active ? Pal.accent-line : Pal.text-muted;
+        stroke-width: Metrics.border-width;
+        fill: root.active ? Pal.accent-line : Pal.clear;
+    }
+
+    hit := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TabBar inherits Rectangle {
+    in property <int> pane-index;
+    in property <PaneData> data;
+
+    // Two rows remain usable in a short four-pane layout. Additional rows are
+    // retained in the Flickable viewport, so 255 tabs do not consume the pane.
+    property <int> maximum-tabs: 255;
+    property <int> maximum-visible-rows: 2;
+    property <length> row-height: Metrics.row-height;
+    property <length> add-button-width: root.row-height;
+    property <length> tabs-width: Math.max(root.row-height,
+        root.width - root.add-button-width);
+    // Per-tab content width comes from C++ (each tab sized to its own title).
+    // `target-tab-width` is only an average, used for the wrapped grid where
+    // cells must share one uniform size.
+    property <length> tabs-content-width: root.data.tabs-content-width * 1px;
+    property <length> tabs-end-x: root.per-tab-sizing
+        ? root.tabs-content-width : root.data.tabs.length * root.cell-width;
+    property <length> target-tab-width: root.data.tabs.length > 0
+        ? (AppBridge.tab-width-mode == "content"
+            ? root.tabs-content-width / root.data.tabs.length
+            : Metrics.row-height * 4)
+        : Metrics.row-height * 4;
+    property <bool> wrap-tabs: AppBridge.tab-overflow-mode == "wrap";
+    // Each tab sized to its own title, rather than a uniform cell. Only
+    // applies to the scrolling (non-wrap) layout; wrapped rows always use a
+    // uniform grid so rows stay aligned.
+    property <bool> per-tab-sizing: !root.wrap-tabs && AppBridge.tab-width-mode == "content";
+    property <int> columns: root.wrap-tabs
+        ? Math.max(1, Math.floor(root.tabs-width / root.target-tab-width))
+        : Math.max(1, root.data.tabs.length);
+    property <length> cell-width: root.wrap-tabs
+        ? root.tabs-width / root.columns : root.target-tab-width;
+    property <int> row-count: root.wrap-tabs ? Math.max(1,
+        Math.ceil(root.data.tabs.length / root.columns)) : 1;
+    property <int> visible-row-count: Math.min(root.maximum-visible-rows, root.row-count);
+    property <int> active-index: -1;
+
+    // Gesture-only state. The C++ model remains the owner of tab order,
+    // pinning and colour; one callback is emitted after the drop completes.
+    property <int> drag-source: -1;
+    property <int> drag-target: -1;
+    property <bool> dragging;
+    property <length> drag-start-x;
+    property <length> drag-start-y;
+    property <length> drag-pointer-x;
+    property <length> drag-pointer-y;
+    property <length> drag-ghost-width;
+    property <string> drag-ghost-title;
+    out property <bool> drag-active: root.dragging;
+    out property <length> drag-local-x: root.drag-pointer-x;
+    out property <length> drag-local-y: root.drag-pointer-y;
+    out property <length> drag-width: root.drag-ghost-width;
+    out property <string> drag-text: root.drag-ghost-title;
+
+    // Middle-button panning is deliberately independent of left-button tab
+    // reordering. Keeping a separate capture state prevents a pan from ever
+    // producing a reorder target, ghost, or active-tab click.
+    property <bool> pan-active;
+    property <length> pan-last-x;
+
+    function cancel-reorder() {
+        root.drag-source = -1;
+        root.drag-target = -1;
+        root.dragging = false;
+    }
+
+    function begin-pan(x: length) {
+        if (root.wrap-tabs || tabs-flick.viewport-width <= tabs-flick.width) {
+            return;
+        }
+        root.cancel-reorder();
+        root.pan-active = true;
+        root.pan-last-x = x;
+    }
+
+    function update-pan(x: length) {
+        if (!root.pan-active) { return; }
+        let delta = x - root.pan-last-x;
+        root.pan-last-x = x;
+        root.slide-tabs(delta);
+    }
+
+    function end-pan() {
+        root.pan-active = false;
+    }
+
+    // Non-wrap mode uses the average tab width for hit-testing during
+    // reorder drags; tabs are individually sized so this is an
+    // approximation, adequate for picking a drop target.
+    pure function target-at(x: length, y: length) -> int {
+        Math.max(0, Math.min(root.data.tabs.length - 1,
+            (root.wrap-tabs ? Math.floor(Math.max(0px, y) / root.row-height) : 0)
+                * root.columns
+            + Math.floor(Math.max(0px, x) / root.cell-width)))
+    }
+
+    public function native-drop-hit(local-x: length, local-y: length) -> FileDropHit {
+        if local-x < 0px || local-x >= tabs-flick.width
+            || local-y < 0px || local-y >= tabs-flick.height {
+            return { valid: false };
+        }
+        let content-x = local-x - tabs-flick.viewport-x;
+        let content-y = local-y - tabs-flick.viewport-y;
+        let index = root.per-tab-sizing
+            ? AppBridge.tab-drop-index(root.pane-index, content-x / 1px)
+            : Math.floor(content-y / root.row-height) * root.columns
+                + Math.floor(content-x / root.cell-width);
+        if index < 0 || index >= root.data.tabs.length {
+            return { valid: false };
+        }
+        let left = (root.per-tab-sizing ? root.data.tabs[index].offset-px * 1px
+            : Math.mod(index, root.columns) * root.cell-width) + tabs-flick.viewport-x;
+        let top = (root.wrap-tabs ? Math.floor(index / root.columns) * root.row-height
+            : 0px) + tabs-flick.viewport-y;
+        let right = left + (root.per-tab-sizing
+            ? root.data.tabs[index].content-width * 1px : root.cell-width);
+        return { valid: true, pane: root.pane-index, row: -1, tab: true,
+            tab-index: index, path: "",
+            target-x: (root.absolute-position.x + Math.max(0px, left)) / 1px,
+            target-y: (root.absolute-position.y + Math.max(0px, top)) / 1px,
+            target-width: (Math.min(tabs-flick.width, right) - Math.max(0px, left)) / 1px,
+            target-height: (Math.min(tabs-flick.height, top + root.row-height)
+                - Math.max(0px, top)) / 1px };
+    }
+
+    function reveal-tab(index: int) {
+        if (index < 0 || index >= root.data.tabs.length) {
+            return;
+        }
+        if (!root.wrap-tabs) {
+            let tab-left = root.per-tab-sizing
+                ? root.data.tabs[index].offset-px * 1px : index * root.cell-width;
+            let tab-right = tab-left + (root.per-tab-sizing
+                ? root.data.tabs[index].content-width * 1px : root.cell-width);
+            let visible-left = -tabs-flick.viewport-x;
+            let visible-right = visible-left + tabs-flick.width;
+            if (tab-left < visible-left) {
+                tabs-flick.viewport-x = -tab-left;
+            } else if (tab-right > visible-right) {
+                tabs-flick.viewport-x = -(tab-right - tabs-flick.width);
+            }
+            return;
+        }
+        let row-top = Math.floor(index / root.columns) * root.row-height;
+        let row-bottom = row-top + root.row-height;
+        let visible-top = -tabs-flick.viewport-y;
+        let visible-bottom = visible-top + tabs-flick.height;
+        if (row-top < visible-top) {
+            tabs-flick.viewport-y = -row-top;
+        } else if (row-bottom > visible-bottom) {
+            tabs-flick.viewport-y = -(row-bottom - tabs-flick.height);
+        }
+    }
+
+    function slide-tabs(delta: length) {
+        if (root.wrap-tabs || tabs-flick.viewport-width <= tabs-flick.width) {
+            return;
+        }
+        let minimum = tabs-flick.width - tabs-flick.viewport-width;
+        tabs-flick.viewport-x = Math.max(minimum,
+            Math.min(0px, tabs-flick.viewport-x + delta));
+    }
+
+    changed active-index => { root.reveal-tab(self.active-index); }
+    changed columns => { root.reveal-tab(self.active-index); }
+
+    height: root.visible-row-count * root.row-height;
+    background: Pal.surface-sunken;
+    border-width: 0px;
+    border-color: Pal.border;
+    clip: true;
+    accessible-role: AccessibleRole.tab-list;
+    Rectangle {
+        y: parent.height - Metrics.border-width;
+        width: parent.width; height: Metrics.border-width; background: Pal.border;
+    }
+    Rectangle {
+        x: root.tabs-width - Metrics.border-width;
+        width: Metrics.border-width; height: parent.height; background: Pal.border;
+    }
+
+    tabs-flick := Flickable {
+        x: 0px;
+        y: 0px;
+        width: root.tabs-width;
+        height: root.height;
+        viewport-width: root.wrap-tabs ? self.width
+            : Math.max(self.width, root.tabs-end-x);
+        viewport-height: root.row-count * root.row-height;
+        horizontal-stretch: 0;
+
+        for tab[index] in root.data.tabs: Rectangle {
+            property <bool> file-drop-hover: AppBridge.native-drop-visible
+                && AppBridge.native-drop-pane == root.pane-index
+                && AppBridge.native-drop-tab == index;
+            property <bool> model-active: tab.active;
+            init => {
+                if (self.model-active) {
+                    root.active-index = index;
+                }
+            }
+            changed model-active => {
+                if (self.model-active) {
+                    root.active-index = index;
+                }
+            }
+            x: root.wrap-tabs
+                ? Math.mod(index, root.columns) * root.cell-width
+                : root.per-tab-sizing ? tab.offset-px * 1px : index * root.cell-width;
+            y: (root.wrap-tabs ? Math.floor(index / root.columns) : 0)
+                * root.row-height + Metrics.border-width;
+            // Share the side stroke with the next tab, without a doubled seam.
+            width: (root.wrap-tabs
+                ? Math.max(Metrics.row-height, root.cell-width)
+                : root.per-tab-sizing
+                    ? Math.max(Metrics.row-height, tab.content-width * 1px)
+                    : Math.max(Metrics.row-height, root.cell-width)) + Metrics.border-width;
+            height: root.row-height - Metrics.border-width;
+            border-top-left-radius: Metrics.radius;
+            border-top-right-radius: Metrics.radius;
+            border-bottom-left-radius: 0px;
+            border-bottom-right-radius: 0px;
+            border-width: Metrics.border-width;
+            border-color: self.file-drop-hover ? Pal.text-primary
+                : root.dragging && root.drag-target == index ? Pal.accent-line
+                : tab.active ? Pal.border-strong : Pal.border;
+            background: self.file-drop-hover ? Pal.row-hover : tab.active ? Pal.surface
+                : tab-hit.has-hover ? Pal.row-hover : Pal.surface-sunken;
+            opacity: 1;
+            accessible-role: AccessibleRole.tab;
+            accessible-label: tab.title;
+            if tab.active: Rectangle {
+                z: 10;
+                y: parent.height - Metrics.border-width;
+                width: 100%;
+                height: Metrics.border-width;
+                background: Pal.accent-line;
+            }
+
+            // Optional user colours are a quiet side marker, never an active
+            // underline/top rule. Active state comes from the connected tab.
+            Rectangle {
+                visible: tab.has-color;
+                x: 4px;
+                y: 5px;
+                width: 3px;
+                height: parent.height - 10px;
+                border-radius: 1.5px;
+                background: tab.color;
+            }
+
+            tab-hit := TouchArea {
+                mouse-cursor: root.pan-active ? MouseCursor.grabbing : pointer;
+                scroll-event(event) => {
+                    if (!root.wrap-tabs) {
+                        root.slide-tabs(event.delta-x != 0px
+                            ? event.delta-x : event.delta-y);
+                        return accept;
+                    }
+                    return reject;
+                }
+                pointer-event(ev) => {
+                    let pointer-root-x = self.absolute-position.x + self.mouse-x
+                        - root.absolute-position.x;
+                    if (ev.kind == PointerEventKind.down
+                        && ev.button == PointerEventButton.middle) {
+                        root.begin-pan(pointer-root-x);
+                    }
+                    if (ev.kind == PointerEventKind.up
+                        && ev.button == PointerEventButton.middle) {
+                        root.update-pan(pointer-root-x);
+                        root.end-pan();
+                    }
+                    if (ev.kind == PointerEventKind.cancel && root.pan-active) {
+                        root.end-pan();
+                    }
+                    if (ev.kind == PointerEventKind.cancel) {
+                        root.cancel-reorder();
+                    }
+                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                        root.end-pan();
+                        root.drag-source = index;
+                        root.drag-target = index;
+                        root.dragging = false;
+                        root.drag-start-x = parent.x + self.mouse-x;
+                        root.drag-start-y = parent.y + self.mouse-y;
+                        root.drag-pointer-x = self.absolute-position.x + self.mouse-x
+                            - root.absolute-position.x;
+                        root.drag-pointer-y = self.absolute-position.y + self.mouse-y
+                            - root.absolute-position.y;
+                        root.drag-ghost-width = parent.width;
+                        root.drag-ghost-title = tab.title;
+                    }
+                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                        AppBridge.set-active-pane(root.pane-index);
+                        AppBridge.tab-activate(root.pane-index, index);
+                        AppBridge.tab-context(root.pane-index, index);
+                    }
+                    if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left
+                        && root.drag-source == index) {
+                        if (root.dragging && root.drag-target >= 0
+                            && root.drag-target != root.drag-source) {
+                            AppBridge.tab-move(root.pane-index,
+                                               root.drag-source, root.drag-target);
+                        } else {
+                            AppBridge.set-active-pane(root.pane-index);
+                            AppBridge.tab-activate(root.pane-index, index);
+                        }
+                        root.drag-source = -1;
+                        root.drag-target = -1;
+                        root.dragging = false;
+                    }
+                }
+                moved => {
+                    if (root.pan-active) {
+                        root.update-pan(self.absolute-position.x + self.mouse-x
+                            - root.absolute-position.x);
+                    } else if (self.pressed && root.drag-source == index) {
+                        let pointer-x = self.absolute-position.x + self.mouse-x
+                            - tabs-flick.absolute-position.x - tabs-flick.viewport-x;
+                        let pointer-y = self.absolute-position.y + self.mouse-y
+                            - tabs-flick.absolute-position.y - tabs-flick.viewport-y;
+                        root.drag-pointer-x = self.absolute-position.x + self.mouse-x
+                            - root.absolute-position.x;
+                        root.drag-pointer-y = self.absolute-position.y + self.mouse-y
+                            - root.absolute-position.y;
+                        if (Math.abs(pointer-x - root.drag-start-x) >= 5px
+                            || Math.abs(pointer-y - root.drag-start-y) >= 5px) {
+                            root.dragging = true;
+                        }
+                        if (root.dragging) {
+                            if root.drag-pointer-y < -5px
+                                || root.drag-pointer-y > root.height + 5px
+                                || root.drag-pointer-x < -5px
+                                || root.drag-pointer-x > root.width + 5px {
+                                let source = root.drag-source;
+                                root.cancel-reorder();
+                                AppBridge.native-drag-active = true;
+                                AppBridge.tab-file-drag-start(root.pane-index, source);
+                            } else {
+                                root.drag-target = root.target-at(pointer-x, pointer-y);
+                            }
+                        }
+                    }
+                }
+            }
+
+            pin := TabAction {
+                visible: !AppBridge.hide-tab-pin;
+                x: AppBridge.reverse-tab-buttons ? parent.width - self.width - 3px : 3px;
+                y: (parent.height - self.height) / 2;
+                kind: "pin";
+                active: tab.pinned;
+                accessible-name: tab.title;
+                clicked => { AppBridge.tab-pin(root.pane-index, index, !tab.pinned); }
+            }
+
+            title := Text {
+                x: AppBridge.reverse-tab-buttons
+                    ? (tab.pinned ? 7px : 26px)
+                    : (AppBridge.hide-tab-pin ? 7px : 26px);
+                width: Math.max(0px, parent.width - self.x
+                    - (AppBridge.reverse-tab-buttons
+                        ? (AppBridge.hide-tab-pin ? 7px : 27px)
+                        : (tab.pinned ? 7px : 27px)));
+                height: 100%;
+                text: tab.title;
+                color: tab.active ? Pal.text-primary : Pal.text-secondary;
+                font-size: Metrics.font-size;
+                font-family: Metrics.font-family;
+                font-weight: tab.active ? 600 : 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if !tab.pinned: TabAction {
+                x: AppBridge.reverse-tab-buttons ? 3px : parent.width - self.width - 3px;
+                y: (parent.height - self.height) / 2;
+                kind: "close";
+                accessible-name: Tr.get("action.close_tab");
+                clicked => { AppBridge.tab-close(root.pane-index, index); }
+            }
+        }
+
+    }
+
+    blank-tabs := Rectangle {
+        z: 20;
+        visible: (root.data.tabs.length == 0
+                || (root.wrap-tabs
+                    ? Math.mod(root.data.tabs.length, root.columns) != 0
+                    : root.tabs-end-x < tabs-flick.width))
+            && self.y < root.height && self.y + self.height > 0px;
+        x: Metrics.border-width + (root.data.tabs.length == 0 ? 0px
+            : root.wrap-tabs
+                ? Math.mod(root.data.tabs.length, root.columns) * root.cell-width
+                : root.tabs-end-x + tabs-flick.viewport-x);
+        y: (root.wrap-tabs ? root.row-count - 1 : 0) * root.row-height
+            + tabs-flick.viewport-y;
+        width: Math.max(0px, root.tabs-width - self.x);
+        height: root.row-height;
+        background: blank-hit.has-hover ? Pal.row-hover.transparentize(0.72) : Pal.clear;
+        blank-hit := TouchArea {
+            mouse-cursor: root.pan-active ? MouseCursor.grabbing : pointer;
+            scroll-event(event) => {
+                if (!root.wrap-tabs) {
+                    root.slide-tabs(event.delta-x != 0px
+                        ? event.delta-x : event.delta-y);
+                    return accept;
+                }
+                return reject;
+            }
+            pointer-event(ev) => {
+                let pointer-root-x = self.absolute-position.x + self.mouse-x
+                    - root.absolute-position.x;
+                if (ev.kind == PointerEventKind.down
+                    && ev.button == PointerEventButton.middle) {
+                    root.begin-pan(pointer-root-x);
+                }
+                if (ev.kind == PointerEventKind.up
+                    && ev.button == PointerEventButton.middle) {
+                    root.update-pan(pointer-root-x);
+                    root.end-pan();
+                }
+                if (ev.kind == PointerEventKind.cancel && root.pan-active) {
+                    root.end-pan();
+                }
+            }
+            moved => {
+                if (root.pan-active) {
+                    root.update-pan(self.absolute-position.x + self.mouse-x
+                        - root.absolute-position.x);
+                }
+            }
+            double-clicked => { AppBridge.tab-new(root.pane-index); }
+        }
+    }
+
+    // A small overlay indicates that more wrapped rows can be reached by
+    // vertical wheel/track-pad scrolling.
+    if root.row-count > root.visible-row-count: Rectangle {
+        property <length> track-height: root.height - Metrics.border-width * 2;
+        property <length> thumb-height: Math.max(12px,
+            self.track-height * root.visible-row-count / root.row-count);
+        property <length> scroll-range: Math.max(1px,
+            tabs-flick.viewport-height - tabs-flick.height);
+        x: root.tabs-width - 3px;
+        y: Metrics.border-width + Math.max(0px, Math.min(
+            self.track-height - self.thumb-height,
+            -tabs-flick.viewport-y / self.scroll-range
+                * (self.track-height - self.thumb-height)));
+        width: 2px;
+        height: self.thumb-height;
+        border-radius: 1px;
+        background: Pal.border-strong;
+    }
+
+    if !root.wrap-tabs && tabs-flick.viewport-width > tabs-flick.width: Rectangle {
+        property <length> track-width: root.tabs-width - Metrics.border-width * 2;
+        property <length> thumb-width: Math.max(20px,
+            self.track-width * tabs-flick.width / tabs-flick.viewport-width);
+        property <length> scroll-range: Math.max(1px,
+            tabs-flick.viewport-width - tabs-flick.width);
+        x: Metrics.border-width + Math.max(0px, Math.min(
+            self.track-width - self.thumb-width,
+            -tabs-flick.viewport-x / self.scroll-range
+                * (self.track-width - self.thumb-width)));
+        y: root.height - 3px;
+        width: self.thumb-width;
+        height: 2px;
+        border-radius: 1px;
+        background: Pal.border-strong;
+    }
+
+    add-tab := Rectangle {
+        z: 25;
+        x: root.width - root.add-button-width;
+        y: 0px;
+        width: root.add-button-width;
+        height: root.row-height;
+        border-width: 0px;
+        background: add-hit.pressed ? Pal.surface-sunken
+            : add-hit.has-hover ? Pal.row-hover : Pal.toolbar-bg;
+        Path {
+            x: (parent.width - 16px) / 2;
+            y: (parent.height - 16px) / 2;
+            width: 16px; height: 16px;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+            commands: "M 8 2 V 14 M 2 8 H 14";
+            stroke: Pal.text-secondary;
+            stroke-width: Metrics.border-width;
+            stroke-line-cap: round;
+            fill: Pal.clear;
+        }
+        add-hit := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: AccessibleRole.button;
+            accessible-label: Tr.get("action.new_tab");
+            clicked => { AppBridge.tab-new(root.pane-index); }
+        }
+    }
+
+}

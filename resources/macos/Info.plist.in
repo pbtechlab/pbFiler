@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>pbFiler</string>
+    <key>CFBundleIdentifier</key><string>com.pbtechlab.pbFiler</string>
+    <key>CFBundleName</key><string>pbFiler</string>
+    <key>CFBundleDisplayName</key><string>pbFiler</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>pbfiler.icns</string>
+    <key>CFBundleVersion</key><string>@PROJECT_VERSION@</string>
+    <key>CFBundleShortVersionString</key><string>@PROJECT_VERSION@</string>
+    <key>LSMinimumSystemVersion</key><string>@CMAKE_OSX_DEPLOYMENT_TARGET@</string>
+    <key>PBFilerFinderBridgeBundleIdentifier</key><string>com.pbtechlab.pbFiler.finderbridge</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Show file information in Finder when you request it.</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>Browse and manage files in your Desktop folder.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Browse and manage files in your Documents folder.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Browse and manage files in your Downloads folder.</string>
+    <key>CFBundleDocumentTypes</key>
+    <array><dict>
+        <key>CFBundleTypeName</key><string>Files and folders</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>LSHandlerRank</key><string>Alternate</string>
+        <key>LSItemContentTypes</key><array><string>public.folder</string><string>public.data</string></array>
+    </dict></array>
+</dict>
+</plist>

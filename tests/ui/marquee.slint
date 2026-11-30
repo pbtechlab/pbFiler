@@ -1,0 +1,44 @@
+import { FileList } from "../../ui/file_list.slint";
+import { TabBar } from "../../ui/tab_bar.slint";
+import { PaneData, FileDropHit } from "../../ui/models.slint";
+export { AppBridge } from "../../ui/models.slint";
+export { Metrics } from "../../ui/theme.slint";
+
+export component MarqueeTest inherits Window {
+    width: 600px;
+    height: 300px;
+    in-out property <length> list-height: 300px;
+    in-out property <PaneData> pane;
+    public function drop-row-y(row: int) -> float {
+        return file-list.native-drop-row-top(row) / 1px;
+    }
+    public function drop-row-height() -> float {
+        return file-list.native-drop-row-height() / 1px;
+    }
+    public function visible-bottom() -> float {
+        return file-list.visible-bottom() / 1px;
+    }
+    public function file-hit(x: float, y: float) -> FileDropHit {
+        return file-list.native-drop-hit(x * 1px, y * 1px);
+    }
+    public function scroll-down() {
+        file-list.native-drop-row-at(root.height - 1px);
+    }
+    file-list := FileList {
+        x: 0px; y: 0px;
+        width: 100%;
+        height: root.list-height;
+        pane-index: 0;
+        data: root.pane;
+    }
+}
+
+export component TabDropTest inherits Window {
+    width: 600px;
+    height: 300px;
+    in-out property <PaneData> pane;
+    public function tab-hit(x: float, y: float) -> FileDropHit {
+        return tabs.native-drop-hit(x * 1px, y * 1px);
+    }
+    tabs := TabBar { width: 100%; pane-index: 0; data: root.pane; }
+}

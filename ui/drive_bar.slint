@@ -1,0 +1,70 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr, PaneData } from "models.slint";
+
+export component DriveBar inherits Rectangle {
+    in property <int> pane-index;
+    in property <PaneData> data;
+    height: AppBridge.drive-bar-visible ? Metrics.row-height : 0px;
+    visible: AppBridge.drive-bar-visible;
+    background: Pal.toolbar-bg;
+    clip: true;
+    Flickable {
+        x: 4px; y: 0px;
+        width: parent.width - 8px;
+        height: parent.height - Metrics.border-width;
+        viewport-width: Math.max(self.width, links.preferred-width);
+        viewport-height: self.height;
+        links := HorizontalLayout {
+            x: 0px; y: 2px;
+            width: self.preferred-width;
+            height: Metrics.row-height - 4px;
+            spacing: 2px;
+            for drive in AppBridge.drives: Rectangle {
+                width: Math.max(36px, label.preferred-width + 28px);
+                height: Metrics.row-height - 4px;
+                border-radius: Metrics.radius;
+                background: hit.pressed ? Pal.selected
+                    : hit.has-hover ? Pal.row-hover
+                    : root.data.drive-path == drive.path ? Pal.surface-sunken : Pal.clear;
+                if drive.has-icon: Image {
+                    x: 4px; y: (parent.height - 16px) / 2;
+                    width: 16px; height: 16px;
+                    source: drive.icon;
+                    image-fit: contain;
+                }
+                if !drive.has-icon: Path {
+                    x: 4px; y: (parent.height - 16px) / 2;
+                    width: 16px; height: 16px;
+                    viewbox-width: 16; viewbox-height: 16;
+                    commands: "M 2 2 H 14 V 14 H 2 Z M 2 10 H 14 M 10 12 H 12";
+                    stroke: hit.pressed ? Pal.selected-text : Pal.text-secondary;
+                    stroke-width: Metrics.border-width;
+                    fill: Pal.clear;
+                }
+                label := Text {
+                    x: 24px; y: 0px;
+                    width: parent.width - 28px; height: parent.height;
+                    text: drive.label;
+                    color: hit.pressed ? Pal.selected-text : Pal.text-primary;
+                    font-size: Metrics.font-size;
+                    font-family: Metrics.font-family;
+                    vertical-alignment: center;
+                }
+                hit := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: drive.path;
+                    clicked => {
+                        AppBridge.set-active-pane(root.pane-index);
+                        AppBridge.navigate(root.pane-index, drive.path);
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: 0px; y: parent.height - Metrics.border-width;
+        width: parent.width; height: Metrics.border-width;
+        background: Pal.border;
+    }
+}

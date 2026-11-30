@@ -1,0 +1,81 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr } from "models.slint";
+import { ToolButton, ThemedSwitch } from "controls.slint";
+import { Palette } from "std-widgets.slint";
+
+export component FolderOptionsDialog inherits Window {
+    property <bool> use-dark-scheme: AppBridge.dark-theme;
+    title: AppBridge.folder-options-title;
+    background: Pal.surface;
+    preferred-width: 560px;
+    preferred-height: 330px;
+    min-width: 520px;
+    min-height: 310px;
+    default-font-size: Metrics.font-size;
+    default-font-family: Metrics.font-family;
+    init => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed use-dark-scheme => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(ev) => {
+            if ev.text == Key.Escape {
+                AppBridge.folder-options-close(false);
+                return accept;
+            }
+            reject
+        }
+    }
+    VerticalLayout {
+        padding: 18px;
+        spacing: 16px;
+        Text {
+            text: AppBridge.folder-options-title;
+            color: Pal.text-primary;
+            font-size: Metrics.font-size + 3px;
+            font-weight: 700;
+        }
+        Text {
+            text: Tr.get("folder_options.description");
+            color: Pal.text-secondary;
+            wrap: word-wrap;
+        }
+        ThemedSwitch {
+            text: Tr.get("folder_options.hidden");
+            checked: AppBridge.folder-show-hidden;
+            toggled => { AppBridge.folder-options-change("hidden", self.checked); }
+        }
+        ThemedSwitch {
+            text: Tr.get("folder_options.extensions");
+            checked: AppBridge.folder-show-extensions;
+            toggled => { AppBridge.folder-options-change("extensions", self.checked); }
+        }
+        ThemedSwitch {
+            text: Tr.get("folder_options.folders_first");
+            checked: AppBridge.folder-folders-first;
+            toggled => { AppBridge.folder-options-change("folders-first", self.checked); }
+        }
+        Rectangle { vertical-stretch: 1; background: Pal.clear; }
+        HorizontalLayout {
+            spacing: Metrics.spacing;
+            ToolButton {
+                label: Tr.get("folder_options.defaults");
+                clicked => {
+                    AppBridge.folder-options-change("hidden", true);
+                    AppBridge.folder-options-change("extensions", true);
+                    AppBridge.folder-options-change("folders-first", true);
+                }
+            }
+            Rectangle { horizontal-stretch: 1; background: Pal.clear; }
+            ToolButton { label: Tr.get("dialog.ok"); active: true;
+                clicked => { AppBridge.folder-options-close(true); } }
+            ToolButton { label: Tr.get("action.cancel");
+                clicked => { AppBridge.folder-options-close(false); } }
+            ToolButton { label: Tr.get("folder_options.apply");
+                clicked => { AppBridge.folder-options-apply(); } }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>pbFiler @VERSION@</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <allowed-os-versions><os-version min="13.0"/></allowed-os-versions>
+    <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
+    <license file="LICENSE.txt"/>
+    <choices-outline><line choice="default"/></choices-outline>
+    <choice id="default" visible="false"><pkg-ref id="com.pbtechlab.pbFiler"/></choice>
+    <pkg-ref id="com.pbtechlab.pbFiler" version="@VERSION@" onConclusion="none">pbFiler-component.pkg</pkg-ref>
+</installer-gui-script>

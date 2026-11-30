@@ -1,0 +1,903 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr, FileErrorDetail, FileRow, TabInfo, Crumb, SidebarEntry, SidebarData,
+         SettingRow, MacroRow, PaneData, FileDropHit, DriveInfo, TransferInfo } from "models.slint";
+import { ToolButton, LineField } from "controls.slint";
+import { PaneContent } from "pane.slint";
+import { SettingsDialog } from "settings_dialog.slint";
+import { FolderOptionsDialog } from "folder_options_dialog.slint";
+import { MacroDialog } from "macro_dialog.slint";
+import { ColumnSettingsDialog } from "column_settings_dialog.slint";
+import { BookmarkOrganizerDialog } from "bookmark_organizer_dialog.slint";
+import { BookmarkPropertiesDialog } from "bookmark_properties_dialog.slint";
+import { IconPickerDialog } from "icon_picker_dialog.slint";
+import { AboutSlint, Button, Palette, ScrollView } from "std-widgets.slint";
+export { SplashWindow } from "splash.slint";
+
+export { Pal, Metrics, AppBridge, Tr, FileErrorDetail, FileRow, TabInfo, Crumb,
+         SidebarEntry, SidebarData, SettingRow, MacroRow, PaneData,
+         FileDropHit, DriveInfo, TransferInfo,
+         SettingsDialog, FolderOptionsDialog, MacroDialog, ColumnSettingsDialog,
+         BookmarkOrganizerDialog, BookmarkPropertiesDialog, IconPickerDialog }
+
+// The main file area uses predictable, fixed pane arrangements. Pane tabs are
+// still managed by PaneContent; this layer only decides where each pane lives.
+component FixedPaneHost inherits Rectangle {
+    property <length> gap: Metrics.border-width;
+    property <float> horizontal-ratio: 0.5;
+    property <float> vertical-ratio: 0.5;
+    property <length> left-width: Math.max(120px, Math.min(root.width - 120px - root.gap,
+        (root.width - root.gap) * root.horizontal-ratio));
+    property <length> right-width: root.width - root.left-width - root.gap;
+    property <length> top-height: Math.max(90px, Math.min(root.height - 90px - root.gap,
+        (root.height - root.gap) * root.vertical-ratio));
+    property <length> bottom-height: root.height - root.top-height - root.gap;
+
+    background: Pal.border;
+    clip: true;
+
+    public function native-drop-hit(local-x: length, local-y: length) -> FileDropHit {
+        if AppBridge.pane-count >= 4 && local-x >= pane3.x && local-x < pane3.x + pane3.width
+            && local-y >= pane3.y && local-y < pane3.y + pane3.height {
+            return pane3.native-drop-hit(local-x - pane3.x, local-y - pane3.y);
+        }
+        if AppBridge.pane-count >= 3 && local-x >= pane2.x && local-x < pane2.x + pane2.width
+            && local-y >= pane2.y && local-y < pane2.y + pane2.height {
+            return pane2.native-drop-hit(local-x - pane2.x, local-y - pane2.y);
+        }
+        if AppBridge.pane-count >= 2 && local-x >= pane1.x && local-x < pane1.x + pane1.width
+            && local-y >= pane1.y && local-y < pane1.y + pane1.height {
+            return pane1.native-drop-hit(local-x - pane1.x, local-y - pane1.y);
+        }
+        if local-x >= pane0.x && local-x < pane0.x + pane0.width
+            && local-y >= pane0.y && local-y < pane0.y + pane0.height {
+            return pane0.native-drop-hit(local-x - pane0.x, local-y - pane0.y);
+        }
+        return { valid: false, pane: -1, row: -1, path: "" };
+    }
+
+    pane0 := PaneContent {
+        x: 0px;
+        y: 0px;
+        width: AppBridge.pane-count == 1 ? root.width : root.left-width;
+        height: AppBridge.pane-count >= 4 ? root.top-height : root.height;
+        pane-index: 0;
+        data: AppBridge.panes[0];
+    }
+
+    pane1 := PaneContent {
+        visible: AppBridge.pane-count >= 2;
+        x: root.left-width + root.gap;
+        y: 0px;
+        width: root.right-width;
+        height: AppBridge.pane-count >= 3 ? root.top-height : root.height;
+        pane-index: 1;
+        data: AppBridge.panes[1];
+    }
+
+    pane2 := PaneContent {
+        visible: AppBridge.pane-count >= 3;
+        x: AppBridge.pane-count == 3 ? root.left-width + root.gap : 0px;
+        y: root.top-height + root.gap;
+        width: AppBridge.pane-count == 3 ? root.right-width : root.left-width;
+        height: root.bottom-height;
+        pane-index: 2;
+        data: AppBridge.panes[2];
+    }
+
+    pane3 := PaneContent {
+        visible: AppBridge.pane-count >= 4;
+        x: root.left-width + root.gap;
+        y: root.top-height + root.gap;
+        width: root.right-width;
+        height: root.bottom-height;
+        pane-index: 3;
+        data: AppBridge.panes[3];
+    }
+
+    vertical-splitter := Rectangle {
+        z: 100;
+        visible: AppBridge.pane-count >= 2;
+        x: root.left-width;
+        y: 0px;
+        width: root.gap;
+        height: root.height;
+        background: vertical-hit.pressed || vertical-hit.has-hover
+            ? Pal.border-strong : Pal.border;
+        vertical-hit := TouchArea {
+            x: -3px;
+            width: 7px;
+            mouse-cursor: col-resize;
+            moved => {
+                if (self.pressed) {
+                    let pointer = self.absolute-position.x + self.mouse-x
+                        - root.absolute-position.x;
+                    root.horizontal-ratio = Math.max(0.15, Math.min(0.85,
+                        pointer / Math.max(1px, root.width)));
+                }
+            }
+        }
+    }
+
+    horizontal-splitter := Rectangle {
+        z: 100;
+        visible: AppBridge.pane-count >= 3;
+        x: AppBridge.pane-count == 3 ? root.left-width + root.gap : 0px;
+        y: root.top-height;
+        width: AppBridge.pane-count == 3 ? root.right-width : root.width;
+        height: root.gap;
+        background: horizontal-hit.pressed || horizontal-hit.has-hover
+            ? Pal.border-strong : Pal.border;
+        horizontal-hit := TouchArea {
+            y: -3px;
+            height: 7px;
+            mouse-cursor: row-resize;
+            moved => {
+                if (self.pressed) {
+                    let pointer = self.absolute-position.y + self.mouse-y
+                        - root.absolute-position.y;
+                    root.vertical-ratio = Math.max(0.15, Math.min(0.85,
+                        pointer / Math.max(1px, root.height)));
+                }
+            }
+        }
+    }
+}
+
+component DialogOption inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked;
+
+    height: Math.max(Metrics.row-height, option-label.preferred-height + Metrics.spacing);
+    border-radius: Metrics.radius;
+    background: option-hit.pressed ? Pal.surface-sunken
+        : option-hit.has-hover ? Pal.row-hover : Pal.clear;
+    accessible-role: AccessibleRole.checkbox;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+
+    check := Rectangle {
+        x: Metrics.spacing;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        border-radius: Metrics.radius / 2;
+        border-width: Metrics.border-width;
+        border-color: root.checked ? Pal.selected-border : Pal.border-strong;
+        background: root.checked ? Pal.selected : Pal.input-bg;
+
+        if root.checked: Path {
+            x: 4px;
+            y: 5px;
+            width: 10px;
+            height: 8px;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 10;
+            viewbox-height: 8;
+            commands: "M 1 3.5 L 4 6.5 L 9 1";
+            stroke: Pal.selected-text;
+            stroke-width: Metrics.border-width;
+            fill: Pal.clear;
+        }
+    }
+
+    option-label := Text {
+        x: check.x + check.width + Metrics.spacing;
+        width: parent.width - self.x - Metrics.spacing;
+        height: parent.height;
+        text: root.label;
+        color: Pal.text-primary;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    option-hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+export component DialogOverlay inherits Window {
+    property <bool> use-dark-scheme: AppBridge.dark-theme;
+    forward-focus: keys;
+    public function focus-content() {
+        if AppBridge.dialog-input-visible {
+            input.focus-input();
+            input.select-all();
+        } else {
+            keys.focus();
+        }
+    }
+    property <bool> file-error: AppBridge.dialog-kind == "file-error";
+    property <bool> extended: AppBridge.dialog-secondary-visible
+        || AppBridge.dialog-option-visible;
+    property <bool> long-content: AppBridge.dialog-kind == "bulk-rename-confirm"
+        || AppBridge.dialog-kind == "script-choose";
+    property <bool> update-content: AppBridge.dialog-kind == "update-available"
+        || AppBridge.dialog-kind == "update-error"
+        || AppBridge.dialog-kind == "update-complete";
+    property <length> desired-height: root.file-error ? 450px : root.long-content ? 540px
+        : root.extended ? 340px
+        : root.update-content ? 260px
+        : AppBridge.dialog-kind == "about" ? 560px
+        : AppBridge.dialog-input-visible ? 232px : 184px;
+
+    function finish(accepted: bool) {
+        AppBridge.dialog-result(accepted, input.text, secondary-input.text,
+                                dialog-option.checked);
+    }
+
+    title: AppBridge.dialog-title;
+    background: Pal.surface;
+    preferred-width: root.file-error ? 680px : root.long-content ? 700px : root.extended ? 620px
+        : root.update-content ? 580px
+        : AppBridge.dialog-kind == "about" ? 620px : 500px;
+    preferred-height: root.desired-height;
+    min-width: 420px; min-height: 180px;
+    default-font-size: Metrics.font-size;
+    default-font-family: Metrics.font-family;
+    init => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed use-dark-scheme => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    keys := FocusScope {
+        width: parent.width; height: parent.height;
+        key-pressed(ev) => {
+            if ev.text == Key.Escape { root.finish(false); return accept; }
+            if ev.text == Key.Return { root.finish(true); return accept; }
+            reject
+        }
+        dialog := Rectangle {
+            width: parent.width; height: parent.height; x: 0px; y: 0px;
+            background: Pal.surface;
+            border-width: Metrics.border-width;
+            border-color: Pal.border-strong;
+            border-radius: 0px;
+            VerticalLayout {
+                x: 0px; y: 0px; width: parent.width;
+                height: parent.height - 56px;
+                padding: 22px;
+                spacing: 14px;
+                alignment: start;
+                Text {
+                    text: AppBridge.dialog-title;
+                    color: Pal.text-primary;
+                    font-size: Metrics.font-size + 4px;
+                    font-family: Metrics.font-family;
+                    font-weight: 700;
+                }
+                if AppBridge.dialog-message != "" && !root.file-error: Rectangle {
+                    height: root.long-content ? 300px
+                        : root.extended ? 48px
+                        : root.update-content ? 108px
+                        : AppBridge.dialog-kind == "about" ? 36px : 42px;
+                    horizontal-stretch: 1;
+                    vertical-stretch: root.long-content ? 1 : 0;
+                    clip: true;
+                    border-radius: Metrics.radius;
+                    border-width: root.extended || root.long-content
+                        ? Metrics.border-width : 0px;
+                    border-color: Pal.border;
+                    background: root.extended || root.long-content
+                        ? Pal.surface-sunken : Pal.clear;
+
+                    message-scroll := Flickable {
+                        x: root.extended || root.long-content ? Metrics.spacing : 0px;
+                        y: root.extended || root.long-content ? Metrics.spacing : 0px;
+                        width: parent.width - self.x
+                            - (root.extended || root.long-content ? Metrics.spacing : 0px);
+                        height: parent.height - self.y * 2;
+                        viewport-width: self.width;
+                        viewport-height: Math.max(self.height, message-text.preferred-height);
+
+                        message-text := Text {
+                            width: parent.width - Metrics.spacing;
+                            height: self.preferred-height;
+                            text: AppBridge.dialog-message;
+                            color: Pal.text-secondary;
+                            font-size: Metrics.font-size;
+                            font-family: Metrics.font-family;
+                            vertical-alignment: top;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if message-scroll.viewport-height > message-scroll.height: Rectangle {
+                        property <length> track-height: parent.height - Metrics.spacing * 2;
+                        property <length> thumb-height: Math.max(12px,
+                            self.track-height * message-scroll.height
+                                / message-scroll.viewport-height);
+                        property <length> scroll-range: Math.max(1px,
+                            message-scroll.viewport-height - message-scroll.height);
+                        x: parent.width - Metrics.spacing / 2;
+                        y: Metrics.spacing + Math.max(0px, Math.min(
+                            self.track-height - self.thumb-height,
+                            -message-scroll.viewport-y / self.scroll-range
+                                * (self.track-height - self.thumb-height)));
+                        width: Metrics.border-width * 2;
+                        height: self.thumb-height;
+                        border-radius: Metrics.border-width;
+                        background: Pal.border-strong;
+                    }
+                }
+                if root.file-error: ScrollView {
+                    height: max(60px, root.height - 145px);
+                    horizontal-stretch: 1;
+                    horizontal-scrollbar-policy: always-off;
+                    viewport-width: self.visible-width;
+                    viewport-height: details.preferred-height;
+                    details := VerticalLayout {
+                        width: parent.width;
+                        spacing: Metrics.spacing;
+                        alignment: start;
+                        Text {
+                            text: AppBridge.dialog-message;
+                            wrap: word-wrap;
+                            color: Pal.text-primary;
+                        }
+                        for item[row] in AppBridge.file-error-details: VerticalLayout {
+                            spacing: 3px;
+                            HorizontalLayout {
+                                spacing: Metrics.spacing;
+                                Text { text: item.label; wrap: word-wrap; horizontal-stretch: 1; color: Pal.text-primary; font-weight: 600; }
+                                if item.path != "": Button {
+                                    text: Tr.get("file.details.reveal");
+                                    clicked => { AppBridge.reveal-error-path(item.path); }
+                                }
+                                if item.quit-id > 0: Button {
+                                    text: item.quit-owner ? Tr.get("file.details.quit_owner") : Tr.get("file.details.quit");
+                                    enabled: !AppBridge.file-quit-pending;
+                                    clicked => { AppBridge.quit-file-user(row); }
+                                }
+                            }
+                            if item.path != "": Text {
+                                text: item.path; wrap: char-wrap; color: Pal.text-secondary;
+                            }
+                            if item.quit-status != "": Text {
+                                text: item.quit-status; wrap: word-wrap; color: Pal.text-secondary;
+                            }
+                        }
+                    }
+                }
+                if AppBridge.dialog-kind == "about": VerticalLayout {
+                    height: 350px;
+                    vertical-stretch: 0;
+                    spacing: 5px;
+                    AboutSlint { height: 72px; }
+                    Text { text: Tr.get("about.slint"); color: Pal.text-muted; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                    Text { text: Tr.get("about.license"); color: Pal.text-muted; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                    Rectangle { height: 1px; background: Pal.text-muted; }
+                    Text { text: "OpenMoji 17.0.0"; color: Pal.text-primary; font-size: Metrics.font-size + 1px; font-weight: 700; }
+                    Text {
+                        text: Tr.get("about.openmoji"); wrap: word-wrap;
+                        color: Pal.text-secondary; font-size: Metrics.font-size;
+                    }
+                    Text {
+                        text: Tr.get("about.openmoji_authors"); wrap: word-wrap;
+                        color: Pal.text-secondary; font-size: Metrics.font-size;
+                    }
+                    Text {
+                        text: Tr.get("about.openmoji_changes"); wrap: word-wrap;
+                        color: Pal.text-secondary; font-size: Metrics.font-size;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        ToolButton { label: "openmoji.org"; clicked => { Platform.open-url("https://openmoji.org/"); } }
+                        ToolButton { label: "CC BY-SA 4.0"; clicked => { Platform.open-url("https://creativecommons.org/licenses/by-sa/4.0/"); } }
+                    }
+                }
+                input := LineField {
+                    visible: AppBridge.dialog-input-visible;
+                    text <=> AppBridge.dialog-input;
+                    placeholder: AppBridge.dialog-title;
+                    accepted(value) => {
+                        if (AppBridge.dialog-secondary-visible) {
+                            secondary-input.focus-input();
+                            secondary-input.select-all();
+                        } else {
+                            root.finish(true);
+                        }
+                    }
+                }
+                secondary-input := LineField {
+                    visible: AppBridge.dialog-secondary-visible;
+                    text <=> AppBridge.dialog-secondary-input;
+                    placeholder: AppBridge.dialog-secondary-placeholder;
+                    accepted(value) => { root.finish(true); }
+                }
+                dialog-option := DialogOption {
+                    visible: AppBridge.dialog-option-visible;
+                    label: AppBridge.dialog-option-label;
+                    checked <=> AppBridge.dialog-option-checked;
+                }
+            }
+            // Keep actions in a fixed footer. Content layouts may grow with font
+            // size or translation, but can no longer push OK/Cancel below the
+            // native window's client area.
+            HorizontalLayout {
+                x: 22px; y: parent.height - 48px;
+                width: parent.width - 44px; height: 30px;
+                alignment: end;
+                spacing: 8px;
+                ToolButton {
+                    visible: !root.file-error && AppBridge.dialog-kind != "about"
+                        && AppBridge.dialog-kind != "update-error"
+                        && AppBridge.dialog-kind != "update-complete";
+                    label: AppBridge.dialog-kind == "update-available"
+                        ? Tr.get("dialog.no") : Tr.get("dialog.cancel");
+                    clicked => { root.finish(false); }
+                }
+                ToolButton {
+                    label: AppBridge.dialog-kind == "update-available"
+                        ? Tr.get("dialog.yes")
+                        : AppBridge.dialog-kind == "update-error"
+                            || AppBridge.dialog-kind == "update-complete" || root.file-error
+                        ? Tr.get("dialog.close") : Tr.get("dialog.ok");
+                    active: true;
+                    clicked => { root.finish(true); }
+                }
+            }
+        }
+    }
+}
+
+component Toast inherits Rectangle {
+    visible: AppBridge.toast-visible;
+    width: Math.min(520px, message.preferred-width + 36px);
+    height: 42px;
+    background: Pal.text-primary;
+    border-radius: Metrics.radius;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: Pal.shadow;
+    message := Text {
+        x: 18px;
+        width: parent.width - 36px;
+        height: 100%;
+        text: AppBridge.toast-text;
+        color: Pal.surface;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component OperationOverlay inherits Window {
+    property <bool> use-dark-scheme: AppBridge.dark-theme;
+    title: AppBridge.operation-visible ? AppBridge.operation-title : Tr.get("action.paste");
+    background: Pal.surface;
+    preferred-width: 520px; preferred-height: 200px;
+    min-width: 420px; min-height: 180px;
+    default-font-size: Metrics.font-size;
+    default-font-family: Metrics.font-family;
+    init => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed use-dark-scheme => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    dialog := Rectangle {
+        visible: AppBridge.operation-visible;
+        width: parent.width; height: 200px; x: 0px; y: 0px;
+        background: Pal.surface;
+        border-width: Metrics.border-width;
+        border-color: Pal.border-strong;
+        border-radius: 0px;
+        VerticalLayout {
+            x: 0px; y: 0px; width: parent.width;
+            height: parent.height - 52px;
+            padding: Metrics.spacing * 2.5;
+            spacing: Metrics.spacing * 1.5;
+            Text {
+                text: AppBridge.operation-title;
+                color: Pal.text-primary;
+                font-size: Metrics.font-size + 3px;
+                font-family: Metrics.font-family;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: AppBridge.operation-message;
+                color: Pal.text-secondary;
+                font-size: Metrics.font-size;
+                font-family: Metrics.font-family;
+                overflow: elide;
+            }
+            Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: Pal.surface-sunken;
+                clip: true;
+                Rectangle {
+                    height: 100%;
+                    width: AppBridge.operation-indeterminate
+                        ? Math.max(48px, parent.width * 0.24)
+                        : parent.width * Math.max(0, Math.min(1,
+                            AppBridge.operation-progress));
+                    x: AppBridge.operation-indeterminate
+                        ? (parent.width - self.width) * pulse : 0px;
+                    background: Pal.accent-line;
+                    border-radius: 4px;
+                    property <float> pulse: 0;
+                    animate pulse { duration: 900ms; iteration-count: -1; easing: ease-in-out; }
+                    init => { self.pulse = 1; }
+                }
+            }
+        }
+        HorizontalLayout {
+            x: Metrics.spacing * 2.5; y: parent.height - 42px;
+            width: parent.width - Metrics.spacing * 5; height: 30px;
+            alignment: end;
+            ToolButton {
+                visible: AppBridge.operation-cancellable;
+                label: Tr.get("action.cancel");
+                clicked => { AppBridge.operation-cancel(); }
+            }
+        }
+    }
+    ScrollView {
+        y: AppBridge.operation-visible ? 200px : 0px;
+        height: parent.height - self.y;
+        width: parent.width;
+        visible: AppBridge.transfers.length > 0;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 16px;
+            for transfer in AppBridge.transfers: Rectangle {
+                height: 140px;
+                background: Pal.surface;
+                VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: transfer.title;
+                        color: Pal.text-primary;
+                        font-size: Metrics.font-size + 3px;
+                        font-family: Metrics.font-family;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: transfer.message;
+                        color: Pal.text-secondary;
+                        font-size: Metrics.font-size;
+                        font-family: Metrics.font-family;
+                        overflow: elide;
+                    }
+                    Rectangle {
+                        height: 8px;
+                        background: Pal.surface-sunken;
+                        border-width: Metrics.border-width;
+                        border-color: AppBridge.dark-theme ? #F5F5F5 : Pal.text-primary;
+                        clip: true;
+                        Rectangle {
+                            x: Metrics.border-width;
+                            y: Metrics.border-width;
+                            height: parent.height - Metrics.border-width * 2;
+                            width: (parent.width - Metrics.border-width * 2)
+                                * (transfer.indeterminate ? 0.24 : transfer.progress);
+                            background: Pal.accent-line;
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        ToolButton {
+                            border-color: Pal.text-primary;
+                            enabled: transfer.cancellable;
+                            label: Tr.get("action.cancel");
+                            clicked => { AppBridge.transfer-cancel(transfer.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    callback native-drop-hit(float, float) -> FileDropHit;
+    property <bool> use-dark-scheme: AppBridge.dark-theme;
+    title: AppBridge.window-title;
+    icon: @image-url("../resources/app_icon/pbfiler.png");
+    background: Pal.window-bg;
+    preferred-width: 1280px;
+    preferred-height: 780px;
+    min-width: 760px;
+    min-height: 500px;
+    default-font-size: Metrics.font-size;
+    default-font-family: Metrics.font-family;
+
+    init => {
+        Palette.color-scheme = root.use-dark-scheme
+            ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed use-dark-scheme => {
+        Palette.color-scheme = root.use-dark-scheme
+            ? ColorScheme.dark : ColorScheme.light;
+    }
+    native-drop-hit(x, y) => {
+        let host-x = pane-host.absolute-position.x - root.absolute-position.x;
+        let host-y = pane-host.absolute-position.y - root.absolute-position.y;
+        return pane-host.native-drop-hit(x * 1px - host-x, y * 1px - host-y);
+    }
+
+    MenuBar {
+        Menu {
+            title: Tr.get("menu.file");
+            MenuItem {
+                title: Tr.get("action.new_tab");
+                icon: @image-url("../resources/menu_icons/new-tab.svg");
+                shortcut: @keys(Control + T);
+                activated => { AppBridge.command(AppBridge.active-pane, "tab.new"); }
+            }
+            MenuItem {
+                title: Tr.get("action.close_tab");
+                icon: @image-url("../resources/menu_icons/close.svg");
+                shortcut: @keys(Control + W);
+                activated => { AppBridge.command(AppBridge.active-pane, "tab.close"); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Tr.get("action.new_folder");
+                icon: @image-url("../resources/menu_icons/folder-new.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "file.new-folder"); }
+            }
+            MenuItem {
+                title: Tr.get("action.new_file");
+                icon: @image-url("../resources/menu_icons/file-new.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "file.new-file"); }
+            }
+            MenuItem {
+                title: Tr.get("action.bookmark");
+                icon: @image-url("../resources/menu_icons/bookmark.svg");
+                shortcut: @keys(Control + D);
+                activated => { AppBridge.command(AppBridge.active-pane, "bookmark.add"); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Tr.get("action.properties");
+                icon: @image-url("../resources/menu_icons/properties.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "file.properties"); }
+            }
+            MenuItem {
+                title: Tr.get("action.reveal");
+                icon: @image-url("../resources/menu_icons/reveal.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "file.reveal"); }
+            }
+        }
+        Menu {
+            title: Tr.get("menu.edit");
+            MenuItem {
+                title: AppBridge.native-history-menu ? Tr.get("action.undo") : AppBridge.undo-title;
+                enabled: AppBridge.native-history-menu || AppBridge.can-undo;
+                activated => { AppBridge.command(AppBridge.active-pane, "file.undo"); }
+            }
+            MenuItem {
+                title: AppBridge.native-history-menu ? Tr.get("action.redo") : AppBridge.redo-title;
+                enabled: AppBridge.native-history-menu || AppBridge.can-redo;
+                activated => { AppBridge.command(AppBridge.active-pane, "file.redo"); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Tr.get("action.cut");
+                icon: @image-url("../resources/menu_icons/cut.svg");
+                // No `shortcut:` here: Ctrl+X is a native menu accelerator
+                // that would fire even while a text field (e.g. the address
+                // bar) has focus, stealing the keystroke from the field's
+                // own cut/copy/paste handling. The file list already binds
+                // Ctrl+X/C/V/A/Delete itself via a FocusScope (file_list.slint
+                // + key_bindings_), which only fires when the list has focus.
+                activated => { AppBridge.command(AppBridge.active-pane, "file.cut"); }
+            }
+            MenuItem {
+                title: Tr.get("action.copy");
+                icon: @image-url("../resources/menu_icons/copy.svg");
+                activated => { AppBridge.command(AppBridge.active-pane, "file.copy"); }
+            }
+            MenuItem {
+                title: Tr.get("action.paste");
+                icon: @image-url("../resources/menu_icons/paste.svg");
+                activated => { AppBridge.command(AppBridge.active-pane, "file.paste"); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Tr.get("action.rename");
+                icon: @image-url("../resources/menu_icons/rename.svg");
+                shortcut: @keys(F2);
+                activated => { AppBridge.command(AppBridge.active-pane, "file.rename"); }
+            }
+            MenuItem {
+                title: Tr.get("action.bulk_rename");
+                icon: @image-url("../resources/menu_icons/rename.svg");
+                shortcut: @keys(Control + Shift + R);
+                activated => { AppBridge.command(AppBridge.active-pane, "file.bulk-rename"); }
+            }
+            MenuItem {
+                title: Tr.get("action.delete");
+                icon: @image-url("../resources/menu_icons/delete.svg");
+                // Same reasoning as Cut/Copy/Paste above: no native shortcut,
+                // so Delete/Ctrl+A inside a focused text field behave normally.
+                activated => { AppBridge.command(AppBridge.active-pane, "file.delete"); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Tr.get("action.select_all");
+                icon: @image-url("../resources/menu_icons/select-all.svg");
+                activated => { AppBridge.command(AppBridge.active-pane, "selection.all"); }
+            }
+        }
+        Menu {
+            title: Tr.get("menu.view");
+            MenuItem {
+                title: Tr.get("view.bookmark_bar");
+                checkable: true;
+                checked: AppBridge.native-menu-bookmark-bar-visible;
+                activated => { AppBridge.action(AppBridge.active-pane, "view.bookmark-bar"); }
+            }
+            MenuItem {
+                title: Tr.get("view.drive_bar");
+                checkable: true;
+                checked: AppBridge.native-menu-drive-bar-visible;
+                activated => { AppBridge.action(AppBridge.active-pane, "view.drive-bar"); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Tr.get("action.back");
+                icon: @image-url("../resources/menu_icons/back.svg");
+                activated => { AppBridge.command(AppBridge.active-pane, "navigation.back"); }
+            }
+            MenuItem {
+                title: Tr.get("action.forward");
+                icon: @image-url("../resources/menu_icons/forward.svg");
+                activated => { AppBridge.command(AppBridge.active-pane, "navigation.forward"); }
+            }
+            MenuItem {
+                title: Tr.get("action.up");
+                icon: @image-url("../resources/menu_icons/up.svg");
+                activated => { AppBridge.command(AppBridge.active-pane, "navigation.up"); }
+            }
+            MenuItem {
+                title: Tr.get("action.refresh");
+                icon: @image-url("../resources/menu_icons/refresh.svg");
+                shortcut: @keys(F5);
+                activated => { AppBridge.command(AppBridge.active-pane, "file.refresh"); }
+            }
+            MenuSeparator { }
+            Menu {
+                title: Tr.get("menu.panes");
+                icon: @image-url("../resources/menu_icons/panes.svg");
+                MenuItem {
+                    title: Tr.get("menu.pane_1");
+                    checkable: true;
+                    checked: AppBridge.native-menu-pane-count == 1;
+                    activated => { AppBridge.set-pane-count(1); }
+                }
+                MenuItem {
+                    title: Tr.get("menu.pane_2");
+                    checkable: true;
+                    checked: AppBridge.native-menu-pane-count == 2;
+                    activated => { AppBridge.set-pane-count(2); }
+                }
+                MenuItem {
+                    title: Tr.get("menu.pane_3");
+                    checkable: true;
+                    checked: AppBridge.native-menu-pane-count == 3;
+                    activated => { AppBridge.set-pane-count(3); }
+                }
+                MenuItem {
+                    title: Tr.get("menu.pane_4");
+                    checkable: true;
+                    checked: AppBridge.native-menu-pane-count == 4;
+                    activated => { AppBridge.set-pane-count(4); }
+                }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Tr.get("action.theme");
+                icon: @image-url("../resources/menu_icons/appearance.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "app.theme"); }
+            }
+            MenuItem {
+                title: Tr.get("action.language");
+                icon: @image-url("../resources/menu_icons/language.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "app.language"); }
+            }
+        }
+        Menu {
+            title: Tr.get("menu.macro");
+            MenuItem {
+                title: Tr.get("action.macro_settings");
+                icon: @image-url("../resources/menu_icons/macro.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "app.macros"); }
+            }
+            MenuSeparator { }
+            for item in AppBridge.native-menu-macro-flat-items: MenuItem {
+                title: item.label;
+                icon: item.has-icon
+                    ? item.icon : @image-url("../resources/menu_icons/macro.svg");
+                enabled: item.enabled;
+                activated => { AppBridge.macro-run(item.macro-index); }
+            }
+            for group in AppBridge.native-menu-macro-groups: Menu {
+                title: group.label;
+                for item in group.items: MenuItem {
+                    title: item.label;
+                    icon: item.has-icon
+                        ? item.icon : @image-url("../resources/menu_icons/macro.svg");
+                    enabled: item.enabled;
+                    activated => { AppBridge.macro-run(item.macro-index); }
+                }
+            }
+        }
+        Menu {
+            title: Tr.get("menu.tools");
+            if AppBridge.windows-platform: Menu {
+                title: Tr.get("tools.safely_remove");
+                if AppBridge.native-menu-removable-drives.length == 0: MenuItem {
+                    title: Tr.get("tools.no_removable_drives");
+                    enabled: false;
+                }
+                for drive in AppBridge.native-menu-removable-drives: MenuItem {
+                    title: drive.label;
+                    icon: drive.has-icon ? drive.icon
+                        : @image-url("../resources/menu_icons/group-folder.svg");
+                    activated => { AppBridge.safely-remove-drive(drive.path); }
+                }
+            }
+            if AppBridge.windows-platform: MenuItem {
+                title: Tr.get("tools.map_network_drive");
+                activated => { AppBridge.map-network-drive(); }
+            }
+            if AppBridge.windows-platform: MenuItem {
+                title: Tr.get("tools.disconnect_network_drive");
+                activated => { AppBridge.disconnect-network-drive(); }
+            }
+            if AppBridge.windows-platform: MenuSeparator { }
+            MenuItem {
+                title: Tr.get("action.search");
+                icon: @image-url("../resources/menu_icons/search.svg");
+                shortcut: @keys(Control + F);
+                activated => { AppBridge.command(AppBridge.active-pane, "file.search"); }
+            }
+            MenuItem {
+                title: Tr.get("action.grep");
+                icon: @image-url("../resources/menu_icons/grep.svg");
+                shortcut: @keys(Control + Shift + G);
+                activated => { AppBridge.command(AppBridge.active-pane, "file.grep"); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Tr.get("action.settings");
+                icon: @image-url("../resources/menu_icons/settings.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "app.settings"); }
+            }
+            MenuItem {
+                title: Tr.get("folder_options.title");
+                icon: @image-url("../resources/menu_icons/settings.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "app.folder-options"); }
+            }
+        }
+        Menu {
+            title: Tr.get("menu.help");
+            MenuItem {
+                title: Tr.get("action.macro_help");
+                icon: @image-url("../resources/menu_icons/macro.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "app.macro-help"); }
+            }
+            MenuItem {
+                title: Tr.get("action.about");
+                icon: @image-url("../resources/menu_icons/info.svg");
+                activated => { AppBridge.action(AppBridge.active-pane, "app.about"); }
+            }
+        }
+    }
+
+    pane-host := FixedPaneHost { }
+    Toast {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 24px;
+    }
+}

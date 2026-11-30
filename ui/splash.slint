@@ -1,0 +1,160 @@
+export component SplashWindow inherits Window {
+    in property <string> version-text: "v0.0.0";
+    in property <string> status-text: "Preparing pbFiler";
+    in property <string> detail-text: "Starting";
+    in property <string> remaining-text: "";
+    in property <float> progress: 0.0;
+
+    title: "pbFiler";
+    width: 760px;
+    height: 440px;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-size: 13px;
+    icon: @image-url("../resources/app_icon/pbfiler.png");
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        background: #17191d;
+        border-width: 1px;
+        border-color: #62676e;
+        border-radius: 14px;
+        clip: true;
+
+        HorizontalLayout {
+            spacing: 0px;
+
+            Rectangle {
+                width: 390px;
+                background: #17191d;
+
+                VerticalLayout {
+                    padding-left: 34px;
+                    padding-right: 34px;
+                    padding-top: 30px;
+                    padding-bottom: 28px;
+                    spacing: 0px;
+
+                    HorizontalLayout {
+                        height: 48px;
+                        spacing: 12px;
+
+                        Image {
+                            width: 40px;
+                            height: 40px;
+                            source: @image-url("../resources/app_icon/pbfiler.png");
+                            image-fit: contain;
+                        }
+
+                        VerticalLayout {
+                            spacing: 1px;
+                            Text {
+                                text: "pbFiler";
+                                color: #f4f1ea;
+                                font-size: 24px;
+                                font-weight: 650;
+                            }
+                            Text {
+                                text: root.version-text;
+                                color: #b7bbc0;
+                                font-size: 14px;
+                            }
+                        }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    Text {
+                        text: root.status-text;
+                        color: #f4f1ea;
+                        font-size: 16px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle { height: 8px; }
+
+                    Text {
+                        text: root.detail-text;
+                        color: #b7bbc0;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle { height: 20px; }
+
+                    Rectangle {
+                        height: 6px;
+                        background: #454a51;
+                        border-radius: 3px;
+                        clip: true;
+
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width * Math.max(0.0, Math.min(1.0, root.progress));
+                            height: parent.height;
+                            background: #f06b39;
+                            border-radius: 3px;
+                            animate width { duration: 160ms; easing: ease-out; }
+                        }
+                    }
+
+                    Rectangle { height: 10px; }
+
+                    HorizontalLayout {
+                        height: 18px;
+                        Text {
+                            text: root.remaining-text;
+                            color: #d4d6d8;
+                            font-size: 13px;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: "\{Math.round(root.progress * 100)}%";
+                            color: #f49a75;
+                            font-size: 13px;
+                            font-weight: 600;
+                            horizontal-alignment: right;
+                        }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    Text {
+                        text: "pbTechLab";
+                        color: #8f949a;
+                        font-size: 13px;
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #eadfce;
+                clip: true;
+
+                Image {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    source: @image-url("../resources/splash/pbfiler-0.1.36.png");
+                    image-fit: cover;
+                }
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 1px;
+                    height: parent.height;
+                    background: #64686c;
+                }
+            }
+        }
+    }
+}

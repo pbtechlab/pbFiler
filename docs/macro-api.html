@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>pbFiler macro API</title><style>
+:root {color-scheme: light dark; font: 16px/1.65 system-ui,sans-serif; color: #263342; background: #fafbfc; --line:#a2afbd; --link:#135c8e; --code:#eef2f6}
+* {box-sizing:border-box} body {max-width:78rem;margin:auto;display:grid;grid-template-columns:minmax(13rem,18rem) minmax(0,1fr);gap:3rem;padding:2rem}
+nav {position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow:auto;padding-right:1rem;border-right:1px solid var(--line)}
+nav ul {padding-left:1.15rem;list-style:none} nav>ul {padding-left:0} nav li {margin:.25rem 0}
+h1,h2,h3 {line-height:1.25;scroll-margin-top:1rem} h1 {font-size:2rem} h2 {margin:2.25rem 0 1rem;border-top:1px solid var(--line);padding-top:1.15rem}
+a {color:var(--link);text-underline-offset:.16em} pre {overflow:auto;padding:1rem;border:1px solid var(--line)} pre,code {background:var(--code);border-radius:.22rem}
+code {font-family:ui-monospace,monospace;font-size:.92em;overflow-wrap:anywhere} pre code {overflow-wrap:normal} table {border-collapse:collapse;display:block;overflow:auto} th,td {border:1px solid var(--line);padding:.45rem .6rem;text-align:left}
+@media(prefers-color-scheme:dark){:root {color:#e2e9f0;background:#192029;--line:#73869b;--link:#93d1ff;--code:#27323e}}
+@media(max-width:50rem){body{display:block;padding:1rem}nav{position:static;max-height:16rem;border:1px solid var(--line);padding:.7rem}}
+@media print {body{display:block}nav{display:none}pre{white-space:pre-wrap}}
+</style></head><body><nav aria-label="Contents"><strong>Contents</strong>
+<ul>
+<li><a href="#install-and-run-a-macro">Install and run a macro</a></li>
+<li><a href="#header-metadata">Header metadata</a></li>
+<li><a href="#invocation-and-result">Invocation and result</a></li>
+<li><a href="#value-model-and-errors">Value model and errors</a></li>
+<li><a href="#callable-objects">Callable objects</a><ul>
+<li><a href="#app">App</a></li>
+<li><a href="#pane">Pane</a></li>
+<li><a href="#tab">Tab</a></li>
+<li><a href="#filelist">FileList</a></li>
+<li><a href="#fs">Fs</a></li>
+<li><a href="#ui">UI</a></li>
+<li><a href="#config">Config</a></li>
+<li><a href="#event">Event</a></li>
+</ul>
+</li>
+<li><a href="#reserved-host-interfaces">Reserved host interfaces</a></li>
+<li><a href="#lazy-engines-cancellation-and-safety">Lazy engines, cancellation, and safety</a></li>
+<li><a href="#python-runtime-discovery">Python runtime discovery</a></li>
+</ul>
+</nav><main>
+<h1 id="pbfiler-macro-api">pbFiler macro API</h1>
+<p><!-- pbFiler version --><a href="macro-api.ja.html" lang="ja" hreflang="ja">日本語版</a></p>
+<p>pbFiler runs trusted local macros in Lua 5.4, JavaScript through QuickJS-NG, or an optional CPython 3.11+ runtime. The three bindings expose the same currently callable objects: <code>App</code>, <code>Pane</code>, <code>Tab</code>, <code>FileList</code>, <code>Fs</code>, <code>UI</code>, <code>Config</code>, <code>Event</code>, and the invocation object <code>args</code>.</p>
+<p>Python also exposes the same classes through the convenience namespace <code>pb</code> (for example, <code>pb.Tab.active(...)</code>). Method names stay in the cross-language camel-case form shown below. Notable Python keyword parameters are <code>split_from</code>, <code>destination_pane</code>, <code>destination_index</code>, <code>folders_first</code>, and <code>theme</code> for <code>Config.setActiveTheme</code>; positional calls are easiest to compare across the three languages.</p>
+<h2 id="install-and-run-a-macro">Install and run a macro</h2>
+<p>The registry recursively scans these roots:</p>
+<ol>
+<li>The bundled macros directory. Windows uses <code>macros/</code> beside <code>pbFiler.exe</code>. macOS uses <code>pbFiler.app/Contents/Resources/macros/</code>.</li>
+<li>The per-user data directory's <code>macros/</code> folder. On Windows this is normally <code>%LOCALAPPDATA%\pbFiler\macros</code>; on macOS the portable boundary uses <code>~/Library/Application Support/pbFiler/macros</code>.</li>
+</ol>
+<p>Recognized extensions are <code>.lua</code>, <code>.js</code>, <code>.mjs</code>, <code>.cjs</code>, <code>.py</code>, and <code>.pyw</code>, case-insensitively. JavaScript extensions are discovery aliases: the embedded QuickJS adapter evaluates every one as a strict global script and provides neither an ESM module loader (<code>import</code>/<code>export</code>) nor CommonJS <code>require</code>/<code>module</code>. Open the manager from <strong>Macro &gt; Macros</strong>, choose a macro, and run it. <strong>Rescan</strong> refreshes both roots. A valid <code>@key</code> shortcut can run a macro directly. Built-in application bindings take precedence over macro shortcuts; among two macros claiming a remaining shortcut, a user macro wins over a bundled macro. Only one file operation or macro is scheduled at a time.</p>
+<p>Desktop macro-manager runs have a 30-second deadline. The operation overlay cancels the active run. The result state is reported as succeeded, cancelled, timed out, or failed; a short scalar result is included in the success notification.</p>
+<p>The menu settings panel also lets you assign a shortcut (including F1–F24) and a multi-direction mouse gesture per macro. Record a key or enter its name; gestures accept arrows or comma-separated directions such as <code>up,right</code>. Apply saves both, empty values disable them, and an absent persisted shortcut uses <code>@key</code>. Conflicts with built-in commands, native menu accelerators, and other macros are reported before application; existing assignments are preserved. Icon settings share the bundled Material Icon Theme / OpenMoji gallery and native external image/ICO picker with bookmark properties. Built-in icons persist as <code>material:&lt;id&gt;</code> or <code>openmoji:&lt;id&gt;</code> rather than absolute asset paths.</p>
+<h2 id="header-metadata">Header metadata</h2>
+<p>Metadata belongs in the initial comment-only header. Parsing stops at the first nonblank, non-comment line, and reads at most 256 lines or 64 KiB. Unknown tags are ignored, the first nonempty value of a known tag wins, and later nonempty duplicates or empty tags produce diagnostics. If <code>@name</code> is absent, the filename stem is used.</p>
+<table>
+<thead>
+<tr>
+<th>Tag</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>@name</code></td>
+<td>Display name</td>
+</tr>
+<tr>
+<td><code>@menu</code></td>
+<td>Logical category/path preserved by the registry; the current manager remains a flat list</td>
+</tr>
+<tr>
+<td><code>@key</code></td>
+<td>Keyboard shortcut, using the same notation as application key bindings</td>
+</tr>
+<tr>
+<td><code>@context-parent</code></td>
+<td>Absolute parent directory for the Windows item context menu. The command appears for direct children and receives the selected paths in <code>args.selection</code>.</td>
+</tr>
+<tr>
+<td><code>@desc</code></td>
+<td>Description</td>
+</tr>
+</tbody>
+</table>
+<p>Lua:</p>
+<pre><code class="language-lua">-- @name Selected paths
+-- @menu Tools/Examples
+-- @key Ctrl+Shift+P
+-- @desc Shows how many paths are selected.
+</code></pre>
+<p>JavaScript:</p>
+<pre><code class="language-javascript">// @name Selected paths
+// @menu Tools/Examples
+// @key Ctrl+Shift+P
+// @desc Shows how many paths are selected.
+</code></pre>
+<p>Python:</p>
+<pre><code class="language-python"># @name Selected paths
+# @menu Tools/Examples
+# @key Ctrl+Shift+P
+# @desc Shows how many paths are selected.
+</code></pre>
+<p>The parser also accepts <code>;</code> line comments and <code>/* ... */</code> comment headers. It reads metadata as text and does not create or discover a language VM.</p>
+<h2 id="invocation-and-result">Invocation and result</h2>
+<p>For a run launched by the desktop manager, <code>args</code> is an object containing:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pane</code></td>
+<td>integer</td>
+<td>Focused pane ID (1–4)</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>integer or absent</td>
+<td>Active tab ID</td>
+</tr>
+<tr>
+<td><code>directory</code></td>
+<td>UTF-8 string or absent</td>
+<td>Active tab folder</td>
+</tr>
+</tbody>
+</table>
+<p>The underlying host can execute source text or a file. When no entry point is specified, Lua returns the chunk result, JavaScript returns the final evaluated expression, and Python returns the global variable named <code>result</code> (or null if it was not assigned). A programmatic host caller may specify a dotted entry point; after loading the source, pbFiler calls that function with the complete arguments object and uses its return value. The desktop macro manager currently runs files without an entry point.</p>
+<pre><code class="language-lua">local pane = args.pane or Pane.focused()
+local tab = pane and Tab.active(pane) or nil
+local paths = tab and FileList.selection(tab) or {}
+UI.toast(string.format(&quot;%d selected&quot;, #paths))
+return { count = #paths, paths = paths }
+</code></pre>
+<pre><code class="language-javascript">const pane = args.pane ?? Pane.focused();
+const tab = pane === null ? null : Tab.active(pane);
+const paths = tab === null ? [] : FileList.selection(tab);
+UI.toast(`${paths.length} selected`);
+({ count: paths.length, paths });
+</code></pre>
+<pre><code class="language-python">pane = args.get(&quot;pane&quot;) or Pane.focused()
+tab = Tab.active(pane) if pane is not None else None
+paths = FileList.selection(tab) if tab is not None else []
+UI.toast(f&quot;{len(paths)} selected&quot;)
+result = {&quot;count&quot;: len(paths), &quot;paths&quot;: paths}
+</code></pre>
+<h2 id="value-model-and-errors">Value model and errors</h2>
+<p>Values crossing the host boundary are null, Boolean, signed 64-bit integer, finite double, UTF-8 string, array, or an object with string keys. Conversion nesting is limited to 64 levels.</p>
+<ul>
+<li>Lua maps null to <code>nil</code>, arrays to dense 1-based tables, and objects to string-keyed tables. Cyclic, sparse, or mixed array/object tables are rejected. Action methods return <code>value, nil</code> on success (<code>true, nil</code> when there is no value), or <code>nil, error</code> on a service failure. Conversion and execution errors still raise a Lua error.</li>
+<li>JavaScript maps both <code>undefined</code> and <code>null</code> to null. Signed integers outside <code>Number.MAX_SAFE_INTEGER</code> use <code>BigInt</code>; an input <code>BigInt</code> must fit in signed 64 bits. Cycles, non-finite numbers, functions, symbols, and collections over 1,000,000 entries are rejected. Action failures throw <code>Error</code>.</li>
+<li>Python maps null to <code>None</code>, arrays to lists (tuples are accepted on input), and objects to dictionaries with string keys. Integers must fit in signed 64 bits. Unsupported objects and excessive nesting are rejected. Action failures raise <code>RuntimeError</code>.</li>
+</ul>
+<p>Object and tab IDs are opaque nonnegative integers. Do not derive paths from them or save them for use by a later application process. Paths and all other strings are UTF-8 at the object-model boundary.</p>
+<h2 id="callable-objects">Callable objects</h2>
+<p>Signatures below use <code>?</code> for an optional argument and <code>null</code> for a missing result. Unless noted above for Lua, action methods return their value, return <code>true</code> when the action has no value, and fail through the language's error mechanism.</p>
+<h3 id="app"><code>App</code></h3>
+<table>
+<thead>
+<tr>
+<th>Signature</th>
+<th>Result and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>App.version()</code></td>
+<td>pbFiler version string</td>
+</tr>
+<tr>
+<td><code>App.command(command, arguments?)</code></td>
+<td>Dispatch an application command; <code>arguments.pane</code> can select a pane</td>
+</tr>
+<tr>
+<td><code>App.exit()</code></td>
+<td>Requests event-loop exit and returns <code>true</code></td>
+</tr>
+</tbody>
+</table>
+<p>Command IDs currently include <code>navigation.back</code>, <code>navigation.forward</code>, <code>navigation.up</code>, <code>selection.up</code>, <code>selection.down</code>, <code>selection.home</code>, <code>selection.end</code>, <code>selection.open</code>, <code>selection.all</code>, <code>bookmark.add</code>, <code>tab.new</code>, and <code>tab.close</code>. File commands are <code>file.context</code>, <code>file.copy</code>, <code>file.cut</code>, <code>file.paste</code>, <code>file.delete</code>, <code>file.new-folder</code>, <code>file.new-file</code>, <code>file.rename</code>, <code>file.bulk-rename</code>, <code>file.search</code>, <code>file.grep</code>, <code>file.properties</code>, <code>file.reveal</code>, and <code>file.refresh</code>. Application commands are <code>app.theme</code>, <code>app.language</code>, <code>app.settings</code>, <code>app.macros</code>, and <code>app.about</code>. Unknown IDs fail.</p>
+<h3 id="pane"><code>Pane</code></h3>
+<table>
+<thead>
+<tr>
+<th>Signature</th>
+<th>Result and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Pane.ids()</code></td>
+<td>Visible pane IDs</td>
+</tr>
+<tr>
+<td><code>Pane.focused()</code></td>
+<td>Focused pane ID or null</td>
+</tr>
+<tr>
+<td><code>Pane.create(splitFrom?, split="none")</code></td>
+<td>Creates the next pane and returns its ID; <code>split</code> accepts <code>none</code>, <code>horizontal</code>, or <code>vertical</code></td>
+</tr>
+<tr>
+<td><code>Pane.close(pane)</code></td>
+<td>Closes a pane; at least one remains, and the current desktop host can close only the last visible pane</td>
+</tr>
+<tr>
+<td><code>Pane.focus(pane)</code></td>
+<td>Focuses and activates the pane</td>
+</tr>
+</tbody>
+</table>
+<p>The current host uses its standard 1–4 pane layout when creating a pane; the split hint is retained in the portable API for a later arbitrary-layout adapter.</p>
+<h3 id="tab"><code>Tab</code></h3>
+<table>
+<thead>
+<tr>
+<th>Signature</th>
+<th>Result and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Tab.ids(pane)</code></td>
+<td>Tab IDs in pane order</td>
+</tr>
+<tr>
+<td><code>Tab.active(pane)</code></td>
+<td>Active tab ID or null</td>
+</tr>
+<tr>
+<td><code>Tab.open(pane, path, activate=true)</code></td>
+<td>Opens an existing directory and returns the new tab ID</td>
+</tr>
+<tr>
+<td><code>Tab.close(tab)</code></td>
+<td>Closes a tab; the last tab and pinned tabs are protected</td>
+</tr>
+<tr>
+<td><code>Tab.activate(tab)</code></td>
+<td>Activates the tab and its pane</td>
+</tr>
+<tr>
+<td><code>Tab.move(tab, destinationPane, destinationIndex)</code></td>
+<td>Reorders a tab; the current host requires the destination to be the same pane</td>
+</tr>
+<tr>
+<td><code>Tab.path(tab)</code></td>
+<td>Current directory or null</td>
+</tr>
+<tr>
+<td><code>Tab.navigate(tab, path)</code></td>
+<td>Navigates the tab to an existing directory</td>
+</tr>
+</tbody>
+</table>
+<p><code>destinationIndex</code> is zero-based and is clamped to the last valid position.</p>
+<h3 id="filelist"><code>FileList</code></h3>
+<p>The bundled full-path copy macro uses <code>FileList.selection(tab)</code>. Run it from the Macro menu to copy the full paths of the selected files and folders, one per line, on Windows or macOS. An empty selection preserves the clipboard. <a href="../macros/copy_selected_full_paths.py">Python source</a></p>
+<table>
+<thead>
+<tr>
+<th>Signature</th>
+<th>Result and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FileList.entries(tab)</code></td>
+<td>Visible (already filtered) entries</td>
+</tr>
+<tr>
+<td><code>FileList.selection(tab)</code></td>
+<td>Selected paths</td>
+</tr>
+<tr>
+<td><code>FileList.select(tab, paths, replace=true)</code></td>
+<td>Selects matching visible paths and returns the resulting count</td>
+</tr>
+<tr>
+<td><code>FileList.sort(tab)</code></td>
+<td><code>{column, direction, foldersFirst}</code></td>
+</tr>
+<tr>
+<td><code>FileList.setSort(tab, column, direction="ascending", foldersFirst=true)</code></td>
+<td>Sets sort order</td>
+</tr>
+<tr>
+<td><code>FileList.filter(tab)</code></td>
+<td>Current filter string</td>
+</tr>
+<tr>
+<td><code>FileList.setFilter(tab, value)</code></td>
+<td>Applies the normal instant-filter grammar</td>
+</tr>
+</tbody>
+</table>
+<p>Columns are <code>name</code>, <code>type</code>/<code>extension</code>, <code>size</code>, and <code>modified</code>/<code>date</code>; direction is <code>ascending</code>/<code>asc</code> or <code>descending</code>/<code>desc</code>. The current view always keeps folders first, so <code>foldersFirst</code> is accepted for API compatibility but does not disable that behavior.</p>
+<p>Each entry is:</p>
+<pre><code class="language-text">{
+  path: string, name: string, extension: string, directory: boolean,
+  size: integer|double, modifiedUnixMs: integer, attributes: object
+}
+</code></pre>
+<p><code>attributes</code> normally has <code>symlink</code>, <code>hidden</code>, and <code>readOnly</code>. A grep result can also contain <code>line</code>, <code>column</code>, and <code>excerpt</code>.</p>
+<h3 id="fs"><code>Fs</code></h3>
+<table>
+<thead>
+<tr>
+<th>Signature</th>
+<th>Result and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Fs.exists(path)</code></td>
+<td>Whether the path exists</td>
+</tr>
+<tr>
+<td><code>Fs.stat(path)</code></td>
+<td>File entry object or null</td>
+</tr>
+<tr>
+<td><code>Fs.copy(sources, destination, options?)</code></td>
+<td>Shell copy; returns an operation summary</td>
+</tr>
+<tr>
+<td><code>Fs.move(sources, destination, options?)</code></td>
+<td>Shell move; returns an operation summary</td>
+</tr>
+<tr>
+<td><code>Fs.remove(paths, options?)</code></td>
+<td>Moves paths to the Recycle Bin/Trash service</td>
+</tr>
+<tr>
+<td><code>Fs.createDirectory(path)</code></td>
+<td>Creates missing parent directories and returns the path</td>
+</tr>
+<tr>
+<td><code>Fs.writeText(path, text, overwrite=false)</code></td>
+<td>Writes UTF-8 bytes and returns the byte count</td>
+</tr>
+<tr>
+<td><code>Fs.setAttributes(path, attributes?)</code></td>
+<td>Changes supported portable attributes</td>
+</tr>
+</tbody>
+</table>
+<p><code>copy</code> and <code>move</code> recognize <code>options.collision</code> values <code>ask</code> (the default for a missing or unknown value), <code>replace</code>, <code>keepBoth</code>/<code>keep-both</code>, and <code>skip</code>. A successful result has <code>succeeded</code>, <code>failed</code>, <code>skipped</code>, <code>total</code>, <code>cancelled</code>, and, when available, <code>completedBytes</code> and <code>totalBytes</code>. A cancelled operation or any failed item fails through the language's normal action-error mechanism instead of returning the partial summary; skipped items alone do not make the action fail. Because move and removal are destructive, <code>Fs.move</code> and <code>Fs.remove</code> are deliberately rejected unless <code>options.confirmed</code> or <code>options.confirm</code> is exactly <code>true</code>. <code>setAttributes</code> currently supports only <code>{readOnly: boolean}</code>. <code>writeText</code> refuses an existing target unless <code>overwrite</code> is true and does not create its parent directory.</p>
+<p>On Windows, copy/move/remove route through the native operation services, including <code>IFileOperation</code> conflict UI for <code>ask</code>, progress, and cooperative cancellation. On macOS, copy/move use <code>NSFileManager</code> and remove uses <code>trashItemAtURL</code>, with collision policies, item-level progress, and cooperative cancellation between items. Because this Apple adapter has no Finder conflict dialog, <code>ask</code> counts an existing destination as skipped in the returned summary; use <code>replace</code>, <code>keepBoth</code>, or <code>skip</code> when the macro must choose a deterministic policy.</p>
+<h3 id="ui"><code>UI</code></h3>
+<table>
+<thead>
+<tr>
+<th>Signature</th>
+<th>Result and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UI.message(title, text)</code></td>
+<td>Shows a pbFiler message dialog</td>
+</tr>
+<tr>
+<td><code>UI.toast(text)</code></td>
+<td>Shows a transient notification</td>
+</tr>
+<tr>
+<td><code>UI.status(text)</code></td>
+<td>Updates the macro/operation status text</td>
+</tr>
+</tbody>
+</table>
+<p>All three currently return <code>true</code>.</p>
+<h3 id="config"><code>Config</code></h3>
+<table>
+<thead>
+<tr>
+<th>Signature</th>
+<th>Result and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Config.get(key)</code></td>
+<td>Setting value, or null for an unknown key</td>
+</tr>
+<tr>
+<td><code>Config.set(key, value)</code></td>
+<td>Validates and applies a setting</td>
+</tr>
+<tr>
+<td><code>Config.erase(key)</code></td>
+<td>Resets a known key to its default</td>
+</tr>
+<tr>
+<td><code>Config.save()</code></td>
+<td>Requests an atomic settings write and returns the active settings path</td>
+</tr>
+<tr>
+<td><code>Config.activeTheme()</code></td>
+<td>Selected/configured theme ID; system following or a missing-ID fallback may make it differ from the currently rendered theme ID</td>
+</tr>
+<tr>
+<td><code>Config.setActiveTheme(theme)</code></td>
+<td>Disables system following and selects a theme ID; normal missing/invalid-theme fallback rules apply</td>
+</tr>
+</tbody>
+</table>
+<p>Supported keys and types are <code>theme: string</code>, <code>language: string</code>, <code>density: "compact"|"standard"|"relaxed"</code>, <code>renderer: "auto"|"gpu"|"software"</code>, <code>editorCommand: string</code>, <code>pythonRuntime: string</code>, <code>fontSize: number</code> (13–72), <code>paneCount: integer</code> (1–4), and <code>followSystemTheme: boolean</code>. <code>Config.set</code> updates the current in-memory settings; call <code>Config.save()</code> to perform an immediate persistent write. The settings store writes through a temporary file and atomic replacement. <code>Config.save()</code> returns the active path on success and reports a write failure to the script. A renderer selection changes the backend only after restart. Changing <code>pythonRuntime</code> can replace the lazy factory only before Python has initialized; otherwise it applies on the next application start.</p>
+<h3 id="event"><code>Event</code></h3>
+<table>
+<thead>
+<tr>
+<th>Signature</th>
+<th>Result and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Event.available()</code></td>
+<td>Whether the host event service exists</td>
+</tr>
+<tr>
+<td><code>Event.Kind.AppStarted</code></td>
+<td><code>"app-started"</code></td>
+</tr>
+<tr>
+<td><code>Event.Kind.AppExiting</code></td>
+<td><code>"app-exiting"</code></td>
+</tr>
+<tr>
+<td><code>Event.Kind.FolderChanged</code></td>
+<td><code>"folder-changed"</code></td>
+</tr>
+<tr>
+<td><code>Event.Kind.SelectionChanged</code></td>
+<td><code>"selection-changed"</code></td>
+</tr>
+<tr>
+<td><code>Event.Kind.ActiveTabChanged</code></td>
+<td><code>"active-tab-changed"</code></td>
+</tr>
+</tbody>
+</table>
+<p>Subscription callbacks are present in the language-neutral C++ object-model boundary but are not exposed to Lua, JavaScript, or Python yet. <code>Event.available()</code> therefore reports service availability, not language-level subscription support.</p>
+<h2 id="reserved-host-interfaces">Reserved host interfaces</h2>
+<p>The canonical C++ interfaces also define the following methods. They are intentionally <strong>not callable from the three language bindings in this release</strong>:</p>
+<pre><code class="language-cpp">ActionResult FileListObject::add_custom_column(const CustomColumn &amp;column)
+ActionResult FileListObject::set_custom_column_values(
+    ObjectId tab, std::string_view column,
+    const std::map&lt;std::string, Value, std::less&lt;&gt;&gt; &amp;values_by_path)
+
+std::optional&lt;std::string&gt; UIObject::input(
+    std::string_view title, std::string_view prompt, std::string_view initial)
+std::optional&lt;std::size_t&gt; UIObject::choose(
+    std::string_view title, const std::vector&lt;std::string&gt; &amp;items,
+    std::optional&lt;std::size_t&gt; initial)
+ObjectId UIObject::begin_progress(std::string_view title, bool cancellable)
+bool UIObject::update_progress(ObjectId progress, const FsProgress &amp;value)
+void UIObject::end_progress(ObjectId progress)
+
+ObjectId EventObject::subscribe(EventKind kind, EventCallback callback)
+void EventObject::unsubscribe(ObjectId subscription)
+</code></pre>
+<p><code>CustomColumn</code> carries <code>id</code>, <code>title</code>, <code>value_type</code>, and <code>preferred_width</code>. <code>FsProgress</code> carries completed/total items and bytes plus the current path. <code>EventCallback</code> receives <code>{kind, pane?, tab?, data}</code>. The desktop host currently rejects custom columns. Its C++ service implements blocking <code>input</code>/<code>choose</code> dialogs on a macro worker, progress-overlay updates, and event subscriptions with exception-contained callbacks, but the three language bindings do not publish those methods yet. These declarations reserve a stable integration boundary; they are not callable macro syntax in this release.</p>
+<h2 id="lazy-engines-cancellation-and-safety">Lazy engines, cancellation, and safety</h2>
+<p>Registering factories and scanning metadata creates no language runtime. On the first macro of each language, that engine is initialized immediately before execution:</p>
+<ul>
+<li>Lua creates <code>lua_State</code>, opens standard libraries, installs restrictions and bindings, and checks cancellation/deadlines every 1,000 VM instructions.</li>
+<li>QuickJS creates its runtime/context with a default 64 MiB memory limit and 1 MiB stack limit. An interrupt handler observes cancellation and deadlines. A fresh context is used for later invocations.</li>
+<li>Python discovers and dynamically loads CPython, initializes or attaches to it, and installs a trace hook plus <code>PyErr_SetInterrupt</code> support.</li>
+</ul>
+<p>The host records queued, initializing, running, succeeded, cancelled, timed-out, and failed states. Exceptions, panics, callbacks, VM allocation failures, and conversion errors are caught at C++ boundaries. Cancellation is cooperative: CPU-bound interpreted code and host file operations check it, but arbitrary blocking code inside a trusted Python import may not return immediately.</p>
+<p>Macros are <strong>trusted code, not a sandbox</strong>. Lua removes <code>io</code>, <code>debug</code>, <code>os.execute</code>, <code>os.exit</code>, <code>os.remove</code>, <code>os.rename</code>, <code>os.tmpname</code>, <code>package.loadlib</code>, C-module search paths, and C loaders. QuickJS embeds no libc module and exposes only its language builtins plus pbFiler objects. Python deliberately retains normal builtins and imports, so it can access files, processes, and the network outside <code>Fs</code>. Review macros before installing them. Use <code>Fs.copy</code> or explicitly confirmed <code>Fs.move</code>/<code>Fs.remove</code> when you want pbFiler's operation progress and cancellation behavior; <code>writeText</code> and attribute/directory calls are direct host operations.</p>
+<h2 id="python-runtime-discovery">Python runtime discovery</h2>
+<p>Python is optional and is neither linked nor included in the package. Discovery and loading occur only on the first Python macro.</p>
+<p>Windows candidate order:</p>
+<ol>
+<li>The <code>pythonRuntime</code> setting, or <code>PBFILER_PYTHON</code> when no explicit setting is present. This may name an interpreter executable or a CPython DLL.</li>
+<li>The Python launcher command <code>py -3</code>.</li>
+<li>PATH commands <code>python3</code>, then <code>python</code>.</li>
+<li>PEP 514-style Python registry entries from current-user and local-machine hives in both 64-bit and 32-bit views, sorted by version from newest to oldest. Equal-version entries retain current-user 64-bit, current-user 32-bit, local-machine 64-bit, then local-machine 32-bit discovery order.</li>
+</ol>
+<p>macOS candidate order:</p>
+<ol>
+<li>The explicit setting or <code>PBFILER_PYTHON</code>.</li>
+<li>PATH commands <code>python3</code>, then <code>python</code>.</li>
+<li><code>/opt/homebrew/bin/python3</code>, <code>/usr/local/bin/python3</code>, the current Python framework, then <code>/usr/bin/python3</code>.</li>
+</ol>
+<p>Every candidate must identify CPython 3.11 or newer, provide a loadable shared library, and have a usable adjacent standard library. Detection failures include attempted-candidate diagnostics and do not affect Lua, JavaScript, or normal file-manager use.</p>
+<p>See the runnable examples in <a href="../macros/README.md"><code>macros/</code></a>.</p>
+</main></body></html>

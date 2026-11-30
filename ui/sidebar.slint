@@ -1,0 +1,568 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr, SidebarData } from "models.slint";
+import { LineField, ToolButton } from "controls.slint";
+import { ListView } from "std-widgets.slint";
+
+component ModeButton inherits Rectangle {
+    in property <string> label;
+    in property <string> kind;
+    in property <string> tip;
+    in property <bool> active;
+    out property <bool> hovering: hit.has-hover;
+    out property <length> pointer-x: hit.mouse-x;
+    out property <length> pointer-y: hit.mouse-y;
+    callback clicked();
+
+    height: Metrics.row-height;
+    border-top-left-radius: Metrics.radius;
+    border-top-right-radius: Metrics.radius;
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
+    border-width: Metrics.border-width;
+    border-color: Pal.border;
+    background: hit.pressed ? Pal.row-hover
+        : root.active ? Pal.surface
+        : hit.has-hover ? Pal.row-hover : Pal.surface-sunken;
+
+    if root.kind == "folder": Path {
+        x: (parent.width - 18px) / 2;
+        y: (parent.height - 18px) / 2;
+        width: 18px; height: 18px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 18; viewbox-height: 18;
+        commands: "M 2 5 H 7 L 9 7 H 16 V 15 H 2 Z M 2 5 V 3 H 7 L 9 5";
+        stroke: root.active ? Pal.text-primary : Pal.text-muted;
+        stroke-width: Metrics.border-width; stroke-line-cap: round; stroke-line-join: round;
+        fill: Pal.clear;
+    }
+    if root.kind == "bookmark": Path {
+        x: (parent.width - 18px) / 2;
+        y: (parent.height - 18px) / 2;
+        width: 18px; height: 18px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 18; viewbox-height: 18;
+        commands: "M 4 2.5 H 14 V 15.5 L 9 12.5 L 4 15.5 Z";
+        stroke: root.active ? Pal.text-primary : Pal.text-muted;
+        stroke-width: Metrics.border-width; stroke-line-cap: round; stroke-line-join: round;
+        fill: root.active ? Pal.text-primary.transparentize(0.86) : Pal.clear;
+    }
+    if root.kind == "search": Path {
+        x: (parent.width - 18px) / 2;
+        y: (parent.height - 18px) / 2;
+        width: 18px; height: 18px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 18; viewbox-height: 18;
+        commands: "M 12.5 12.5 L 16 16 M 14 8 A 6 6 0 1 1 2 8 A 6 6 0 1 1 14 8";
+        stroke: root.active ? Pal.text-primary : Pal.text-muted;
+        stroke-width: Metrics.border-width; stroke-line-cap: round; stroke-line-join: round;
+        fill: Pal.clear;
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: AccessibleRole.button;
+        accessible-label: root.label;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SearchOption inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked;
+
+    height: Metrics.row-height;
+    border-radius: Metrics.radius;
+    background: option-hit.has-hover ? Pal.row-hover : Pal.clear;
+
+    Rectangle {
+        x: Metrics.spacing;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 3px;
+        border-width: Metrics.border-width;
+        border-color: root.checked ? Pal.selected-border : Pal.border-strong;
+        background: root.checked ? Pal.selected : Pal.input-bg;
+        if root.checked: Text {
+            text: "✓";
+            color: Pal.selected-text;
+            font-size: Metrics.font-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: Metrics.spacing + 23px;
+        width: parent.width - self.x - Metrics.spacing;
+        height: 100%;
+        text: root.label;
+        color: Pal.text-primary;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    option-hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <int> pane-index;
+    in property <SidebarData> data;
+
+    visible: root.data.visible;
+    width: root.data.visible ? Metrics.sidebar-width : 0px;
+    background: Pal.sidebar-bg;
+    border-width: 0px;
+    property <string> search-query;
+    property <string> search-content;
+    property <bool> search-name-regex;
+    property <bool> search-content-regex;
+    property <bool> search-recursive: true;
+    property <bool> search-hidden: false;
+    property <bool> search-files: true;
+    property <bool> search-directories: true;
+    property <string> current-mode: root.data.mode;
+    property <int> search-focus-token: root.data.search-focus-token;
+    changed search-focus-token => { search-focus-delay.running = true; }
+    search-focus-delay := Timer {
+        interval: 1ms;
+        triggered => {
+            self.running = false;
+            if root.data.visible && root.data.mode == "search" {
+                search-name.focus-input();
+                search-name.select-all();
+            }
+        }
+    }
+    property <length> collapse-height: Metrics.row-height;
+    property <bool> mode-tip-visible: folder-mode.hovering
+        || bookmark-mode.hovering || search-mode.hovering;
+    property <string> mode-tip-text: folder-mode.hovering ? folder-mode.tip
+        : bookmark-mode.hovering ? bookmark-mode.tip : search-mode.tip;
+    property <length> mode-tip-pointer-x: folder-mode.hovering
+        ? folder-mode.x + folder-mode.pointer-x
+        : bookmark-mode.hovering ? bookmark-mode.x + bookmark-mode.pointer-x
+        : search-mode.x + search-mode.pointer-x;
+    property <length> mode-tip-pointer-y: folder-mode.hovering
+        ? folder-mode.y + folder-mode.pointer-y
+        : bookmark-mode.hovering ? bookmark-mode.y + bookmark-mode.pointer-y
+        : search-mode.y + search-mode.pointer-y;
+
+    function submit-search() {
+        if (root.search-query != "" || root.search-content != "") {
+            AppBridge.sidebar-search(root.pane-index, root.search-query,
+                root.search-content, root.search-name-regex, root.search-content-regex, root.search-recursive,
+                root.search-hidden, root.search-files, root.search-directories);
+        }
+    }
+
+    public function native-drop-row-top(local-y: length) -> length {
+        let row = Math.floor((local-y - entries.y - entries.viewport-y) / Metrics.row-height);
+        return Math.max(entries.y, entries.y + row * Metrics.row-height + entries.viewport-y);
+    }
+    public function native-drop-path-at(local-y: length) -> string {
+        if root.data.mode == "search" || local-y < entries.y
+            || local-y >= entries.y + entries.height {
+            return "";
+        }
+        if local-y < entries.y + 24px {
+            entries.viewport-y = Math.min(0px,
+                entries.viewport-y + Metrics.row-height);
+        } else if local-y > entries.y + entries.height - 24px {
+            let minimum = Math.min(0px,
+                entries.height - root.data.entries.length * Metrics.row-height);
+            entries.viewport-y = Math.max(minimum,
+                entries.viewport-y - Metrics.row-height);
+        }
+        let content-y = local-y - entries.y - entries.viewport-y;
+        let row = Math.floor(content-y / Metrics.row-height);
+        if row < 0 || row >= root.data.entries.length { return ""; }
+        let entry = root.data.entries[row];
+        return !entry.disabled && entry.kind != "section" ? entry.path : "";
+    }
+
+    function scroll-to-focus() {
+        let row = root.data.focus-index;
+        if root.data.mode != "tree" || row < 0 || row >= root.data.entries.length {
+            return;
+        }
+        // Pin the focused row to the top of the viewport rather than just
+        // nudging it into view, so the folder is unambiguously the anchor.
+        let row-top = row * Metrics.row-height;
+        let minimum = Math.min(0px,
+            entries.height - root.data.entries.length * Metrics.row-height);
+        entries.viewport-y = Math.max(minimum, -row-top);
+    }
+
+    property <int> focus-token: root.data.focus-token;
+    changed focus-token => { root.scroll-to-focus(); }
+
+    mode-bar := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width - Metrics.border-width;
+        height: Metrics.row-height;
+        background: Pal.sidebar-bg;
+        HorizontalLayout {
+            padding: 3px;
+            spacing: 3px;
+            folder-mode := ModeButton {
+                horizontal-stretch: 1;
+                label: root.data.tree-label;
+                kind: "folder";
+                tip: root.data.tree-tip;
+                active: root.data.mode == "tree";
+                clicked => { AppBridge.sidebar-mode(root.pane-index, "tree"); }
+            }
+            bookmark-mode := ModeButton {
+                horizontal-stretch: 1;
+                label: root.data.bookmarks-label;
+                kind: "bookmark";
+                tip: root.data.bookmarks-tip;
+                active: root.data.mode == "bookmarks";
+                clicked => { AppBridge.sidebar-mode(root.pane-index, "bookmarks"); }
+            }
+            search-mode := ModeButton {
+                horizontal-stretch: 1;
+                label: root.data.search-label;
+                kind: "search";
+                tip: root.data.search-tip;
+                active: root.data.mode == "search";
+                clicked => { AppBridge.sidebar-mode(root.pane-index, "search"); }
+            }
+        }
+    }
+
+    // A per-mode sub-header sits directly under the Folders/Bookmarks/Search
+    // buttons. It names the active section and hosts a tool button whose
+    // drop-down lists actions for that section only.
+    section-header := Rectangle {
+        x: 0px;
+        y: mode-bar.y + mode-bar.height;
+        width: parent.width - Metrics.border-width;
+        height: Metrics.row-height;
+        background: Pal.sidebar-bg;
+        Rectangle {
+            x: 0px; y: 0px;
+            width: 100%; height: Metrics.border-width;
+            background: Pal.border;
+        }
+        Text {
+            x: 10px;
+            width: parent.width - 20px - tool-button.width;
+            height: 100%;
+            text: root.data.mode == "tree" ? root.data.tree-label
+                : root.data.mode == "bookmarks" ? root.data.bookmarks-label
+                : root.data.search-label;
+            color: Pal.text-secondary;
+            font-size: Metrics.font-size;
+            font-family: Metrics.font-family;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        tool-menu := ContextMenuArea {
+            x: parent.width - self.width - 6px;
+            y: (parent.height - self.height) / 2;
+            width: 22px;
+            height: 22px;
+
+            Menu {
+                if root.data.mode == "tree": MenuItem {
+                    title: Tr.get("sidebar.tool.focus_current");
+                    activated => { AppBridge.sidebar-focus-current(root.pane-index); }
+                }
+            }
+
+            tool-button := Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: Metrics.radius;
+                background: tool-hit.pressed ? Pal.accent
+                    : tool-hit.has-hover ? Pal.surface-sunken : Pal.clear;
+                accessible-role: AccessibleRole.button;
+                accessible-label: Tr.get("sidebar.tools");
+                Rectangle { x: 10px; y: 6px; width: 2px; height: 2px; border-radius: 1px; background: Pal.text-secondary; }
+                Rectangle { x: 10px; y: 10px; width: 2px; height: 2px; border-radius: 1px; background: Pal.text-secondary; }
+                Rectangle { x: 10px; y: 14px; width: 2px; height: 2px; border-radius: 1px; background: Pal.text-secondary; }
+                tool-hit := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { tool-menu.show({ x: self.mouse-x, y: self.mouse-y }); }
+                }
+            }
+        }
+        Rectangle {
+            y: parent.height - Metrics.border-width;
+            width: 100%;
+            height: Metrics.border-width;
+            background: Pal.border;
+        }
+    }
+
+    entries := ListView {
+        visible: root.data.mode != "search";
+        x: 0px;
+        y: section-header.y + section-header.height;
+        width: parent.width - Metrics.border-width;
+        height: parent.height - self.y - root.collapse-height;
+
+        for entry[index] in root.data.entries: entry-row := Rectangle {
+            height: Metrics.row-height;
+            border-width: row-hit.has-hover && !entry.disabled && !entry.selected && entry.kind != "section"
+                ? Metrics.border-width : 0px;
+            border-color: Pal.text-primary;
+            property <bool> drag-tracking;
+            property <bool> drag-right;
+            property <length> drag-start-x;
+            property <length> drag-start-y;
+            property <bool> native-drop-target: AppBridge.native-drop-visible
+                && AppBridge.native-drop-pane == root.pane-index
+                && AppBridge.native-drop-path == entry.path
+                && entry.path != "";
+            background: self.native-drop-target ? Pal.row-hover
+                : entry.selected ? Pal.selected
+                : row-hit.has-hover && !entry.disabled && entry.kind != "section"
+                    ? Pal.row-hover : Pal.clear;
+
+            if entry-row.native-drop-target: Rectangle {
+                z: 3;
+                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                background: Pal.clear;
+                border-width: Metrics.border-width;
+                border-color: Pal.accent-line;
+                border-radius: 0px;
+            }
+
+            row-hit := TouchArea {
+                enabled: !entry.disabled && entry.kind != "section";
+                mouse-cursor: default;
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down
+                        && (ev.button == PointerEventButton.left
+                            || ev.button == PointerEventButton.right)) {
+                        parent.drag-tracking = entry.path != "";
+                        parent.drag-right = ev.button == PointerEventButton.right;
+                        parent.drag-start-x = self.mouse-x;
+                        parent.drag-start-y = self.mouse-y;
+                    }
+                    if (ev.kind == PointerEventKind.up
+                        && ev.button == PointerEventButton.left
+                        && parent.drag-tracking && !parent.drag-right) {
+                        parent.drag-tracking = false;
+                        AppBridge.set-active-pane(root.pane-index);
+                        AppBridge.sidebar-click(root.pane-index, entry.id, entry.path);
+                    }
+                    if (ev.kind == PointerEventKind.up
+                        && ev.button == PointerEventButton.right
+                        && parent.drag-tracking && parent.drag-right) {
+                        parent.drag-tracking = false;
+                        AppBridge.set-active-pane(root.pane-index);
+                        AppBridge.sidebar-context(root.pane-index, entry.id);
+                    }
+                    if ev.kind == PointerEventKind.cancel {
+                        parent.drag-tracking = false;
+                    }
+                }
+                moved => {
+                    if parent.drag-tracking && self.pressed
+                        && Math.max(Math.abs(self.mouse-x - parent.drag-start-x),
+                                    Math.abs(self.mouse-y - parent.drag-start-y))
+                            >= Metrics.spacing {
+                        parent.drag-tracking = false;
+                        AppBridge.set-active-pane(root.pane-index);
+                        AppBridge.sidebar-file-drag-start(
+                            root.pane-index, entry.path, parent.drag-right);
+                    }
+                }
+            }
+
+            if entry.kind == "section": Text {
+                x: Metrics.spacing;
+                width: parent.width - Metrics.spacing * 2;
+                height: 100%;
+                text: entry.label;
+                color: Pal.text-muted;
+                font-size: Metrics.font-size;
+                font-family: Metrics.font-family;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if entry.kind != "section": Rectangle {
+                x: Metrics.spacing + entry.depth * (Metrics.row-height / 2);
+                width: parent.width - self.x - Metrics.spacing;
+                height: 100%;
+                background: Pal.clear;
+
+                Image {
+                    x: Metrics.row-height / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 18px; height: 18px;
+                    source: entry.path == "" ? AppBridge.folder-icon
+                        : AppBridge.item-icon(entry.path, AppBridge.icon-revision);
+                    image-fit: contain;
+                }
+                Text {
+                    x: Metrics.row-height / 2 + 23px;
+                    width: parent.width - self.x;
+                    height: 100%;
+                    text: entry.label;
+                    opacity: entry.cut ? 0.48 : 1;
+                    color: entry.disabled ? Pal.text-muted
+                        : entry.selected ? Pal.selected-text : Pal.text-primary;
+                    font-size: Metrics.font-size;
+                    font-family: Metrics.font-family;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if entry.expandable: Rectangle {
+                    x: 0px;
+                    width: Metrics.row-height / 2;
+                    height: 100%;
+                    background: Pal.clear;
+                    Path {
+                        x: (parent.width - 6px) / 2;
+                        y: (parent.height - 8px) / 2;
+                        width: 6px; height: 8px;
+                        viewbox-x: 0; viewbox-y: 0;
+                        viewbox-width: 6; viewbox-height: 8;
+                        commands: entry.expanded
+                            ? "M 0 2 L 3 5 L 6 2"
+                            : "M 1 0 L 4 4 L 1 8";
+                        stroke: entry.selected ? Pal.selected-text : Pal.text-muted;
+                        stroke-width: Metrics.border-width;
+                        fill: Pal.clear;
+                    }
+                    toggle-hit := TouchArea {
+                        enabled: !entry.disabled;
+                        mouse-cursor: default;
+                        clicked => { AppBridge.sidebar-toggle(root.pane-index, entry.id); }
+                    }
+                }
+            }
+
+        }
+    }
+
+    search-panel := Rectangle {
+        visible: root.data.mode == "search";
+        x: Metrics.spacing;
+        y: section-header.y + section-header.height;
+        width: parent.width - Metrics.spacing * 2;
+        height: parent.height - self.y - root.collapse-height - Metrics.spacing;
+        background: Pal.clear;
+
+        VerticalLayout {
+            spacing: Metrics.spacing / 2;
+            Text { text: Tr.get("search.name"); color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+            search-name := LineField {
+                text <=> root.search-query;
+                placeholder: Tr.get("search.name_placeholder");
+                accepted(value) => { root.submit-search(); }
+            }
+            SearchOption { label: Tr.get("search.name_regex"); checked <=> root.search-name-regex; }
+            Text { text: Tr.get("search.content"); color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+            LineField {
+                text <=> root.search-content;
+                placeholder: Tr.get("search.content_placeholder");
+                accepted(value) => { root.submit-search(); }
+            }
+            SearchOption { label: Tr.get("search.content_regex"); checked <=> root.search-content-regex; }
+            SearchOption { label: Tr.get("search.recursive"); checked <=> root.search-recursive; }
+            SearchOption { label: Tr.get("search.hidden"); checked <=> root.search-hidden; }
+            SearchOption { label: Tr.get("search.files"); checked <=> root.search-files; }
+            SearchOption { label: Tr.get("search.folders"); checked <=> root.search-directories; }
+            Rectangle { vertical-stretch: 1; background: Pal.clear; }
+            ToolButton {
+                label: root.data.search-running ? Tr.get("action.cancel") : Tr.get("action.search");
+                clicked => {
+                    if (root.data.search-running) {
+                        AppBridge.sidebar-search-cancel(root.pane-index);
+                    } else {
+                        root.submit-search();
+                    }
+                }
+            }
+            ToolButton {
+                label: Tr.get("search.return_folder");
+                clicked => { AppBridge.sidebar-search-clear(root.pane-index); }
+            }
+        }
+    }
+
+    changed current-mode => {
+        if (root.current-mode == "search") {
+            search-name.focus-input();
+        }
+    }
+
+    if root.data.entries.length == 0 && root.data.mode != "search": Text {
+        x: Metrics.spacing;
+        y: section-header.y + section-header.height + Metrics.spacing * 2;
+        width: parent.width - Metrics.spacing * 2 - Metrics.border-width;
+        text: root.data.empty-label;
+        color: Pal.text-muted;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    collapse-button := Rectangle {
+        x: 0px;
+        y: parent.height - root.collapse-height;
+        width: parent.width - Metrics.border-width;
+        height: root.collapse-height;
+        border-width: 0px;
+        Rectangle { width: parent.width; height: Metrics.border-width; background: Pal.border; }
+        background: collapse-hit.pressed ? Pal.surface-sunken
+            : collapse-hit.has-hover ? Pal.row-hover : Pal.toolbar-bg;
+        Path {
+            x: (parent.width - 16px) / 2;
+            y: (parent.height - 16px) / 2;
+            width: 16px; height: 16px;
+            viewbox-x: 0; viewbox-y: 0;
+            viewbox-width: 16; viewbox-height: 16;
+            commands: "M 13 3 L 8 8 L 13 13 M 8 3 L 3 8 L 8 13";
+            stroke: collapse-hit.pressed ? Pal.accent-line : Pal.text-secondary;
+            stroke-width: Metrics.border-width;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: Pal.clear;
+        }
+        collapse-hit := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: AccessibleRole.button;
+            accessible-label: Tr.get("sidebar.hide");
+            clicked => { AppBridge.sidebar-visible(root.pane-index, false); }
+        }
+    }
+
+    mode-tip := Rectangle {
+        z: 500;
+        visible: root.mode-tip-visible;
+        x: Math.max(4px, Math.min(root.width - self.width - 4px,
+            root.mode-tip-pointer-x + 12px));
+        y: mode-bar.y + root.mode-tip-pointer-y + 16px;
+        width: Math.max(72px, mode-tip-label.preferred-width + 16px);
+        height: 28px;
+        border-radius: Metrics.radius;
+        border-width: Metrics.border-width;
+        border-color: Pal.border-strong;
+        background: Pal.text-primary;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Pal.shadow;
+        mode-tip-label := Text {
+            x: 8px; width: parent.width - 16px; height: 100%;
+            text: root.mode-tip-text;
+            color: Pal.surface;
+            font-size: Metrics.font-size;
+            font-family: Metrics.font-family;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+}

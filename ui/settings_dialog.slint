@@ -1,0 +1,362 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr, SettingRow } from "models.slint";
+import { ToolButton, LineField, ThemedComboBox, ThemedSwitch, ThemedSlider } from "controls.slint";
+import { Palette } from "std-widgets.slint";
+
+component SettingEditorRow inherits Rectangle {
+    in property <SettingRow> data;
+    property <float> percentage: root.data.value.to-float();
+    property <bool> recording;
+    height: Metrics.row-height * 2.5;
+    background: Pal.clear;
+    clip: true;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: root.data.label;
+
+    if root.data.kind == "help": VerticalLayout {
+        padding: Metrics.spacing * 2;
+        spacing: 3px;
+        Text {
+            text: root.data.label;
+            color: Pal.text-primary;
+            font-size: Metrics.font-size;
+            font-family: Metrics.font-family;
+            font-weight: 600;
+        }
+        Text {
+            text: root.data.value;
+            color: Pal.text-secondary;
+            font-size: Metrics.font-size;
+            font-family: Metrics.font-family;
+            wrap: word-wrap;
+        }
+    }
+    if root.data.kind != "help": HorizontalLayout {
+        padding-left: Metrics.spacing * 2;
+        padding-right: Metrics.spacing * 2;
+        padding-top: Metrics.spacing;
+        padding-bottom: Metrics.spacing;
+        spacing: Metrics.spacing * 2;
+        VerticalLayout {
+            min-width: 0px;
+            horizontal-stretch: 3;
+            spacing: 2px;
+            alignment: start;
+            Text {
+                min-width: 0px;
+                text: root.data.label;
+                color: Pal.text-primary;
+                font-size: Metrics.font-size;
+                font-family: Metrics.font-family;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                min-width: 0px;
+                visible: root.data.description != "";
+                height: Metrics.font-size * 2 + 3px;
+                text: root.data.description;
+                color: Pal.text-muted;
+                font-size: Metrics.font-size;
+                font-family: Metrics.font-family;
+                vertical-alignment: top;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+        editor := Rectangle {
+            width: root.data.kind == "key" ? 250px
+                : root.data.kind == "percentage" ? 200px
+                : root.data.id == "name-sort-mode" || root.data.id == "new-item-position" ? 210px
+                : root.data.kind == "choice" ? 168px
+                : root.data.kind == "bool" ? 116px
+                : root.data.category == "icons" && root.data.kind == "action" ? 150px
+                : root.data.kind == "action" ? 180px
+                : 200px;
+            horizontal-stretch: 0;
+            height: Metrics.row-height + 2px;
+            background: Pal.clear;
+            if root.data.kind == "percentage": HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 6px;
+                ThemedSlider {
+                    horizontal-stretch: 1;
+                    minimum: root.data.minimum;
+                    maximum: root.data.maximum;
+                    value <=> root.percentage;
+                    changed(value) => {
+                        root.percentage = Math.round(value);
+                        percentage-input.text = root.percentage;
+                        AppBridge.setting-change(root.data.id, root.percentage);
+                    }
+                }
+                percentage-input := LineField {
+                    width: 54px;
+                    text: root.data.value;
+                    live: true;
+                    accepted(value) => { self.text = root.percentage; }
+                    edited(value) => {
+                        if (value.is-float()) {
+                            root.percentage = Math.round(Math.clamp(value.to-float(),
+                                root.data.minimum, root.data.maximum));
+                            AppBridge.setting-change(root.data.id, root.percentage);
+                        }
+                    }
+                }
+                Text {
+                    text: "%";
+                    color: Pal.text-primary;
+                    font-size: Metrics.font-size;
+                    vertical-alignment: center;
+                }
+            }
+            if root.data.kind == "text" || root.data.kind == "number": LineField {
+                width: parent.width;
+                y: (parent.height - self.height) / 2;
+                text: root.data.value;
+                placeholder: root.data.value-label;
+                accepted(value) => { AppBridge.setting-change(root.data.id, value); }
+            }
+            if root.data.kind == "key": key-capture := FocusScope {
+                key-pressed(event) => {
+                    if root.recording {
+                        if event.text == Key.Escape { root.recording = false; return accept; }
+                        let value = AppBridge.macro-shortcut-capture(event.text,
+                            (event.modifiers.control || (AppBridge.command-shortcuts && event.modifiers.meta)), event.modifiers.shift, event.modifiers.alt);
+                        if value != "" {
+                            root.recording = false;
+                            AppBridge.setting-change(root.data.id, value);
+                        }
+                        return accept;
+                    }
+                    return reject;
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    LineField {
+                        horizontal-stretch: 1;
+                        text: root.data.value;
+                        placeholder: "F8 / Ctrl+F8";
+                        accepted(value) => { AppBridge.setting-change(root.data.id, value); }
+                    }
+                    ToolButton {
+                        width: 78px;
+                        label: root.recording ? Tr.get("macro.recording") : Tr.get("macro.record_key");
+                        clicked => {
+                            root.recording = !root.recording;
+                            if root.recording { key-capture.focus(); }
+                        }
+                    }
+                }
+            }
+            if root.data.kind == "choice": ThemedComboBox {
+                width: parent.width;
+                y: (parent.height - self.height) / 2;
+                model: root.data.options;
+                current-index: root.data.selected-index;
+                selected => {
+                    if (self.current-index >= 0
+                        && self.current-index < root.data.option-values.length) {
+                        AppBridge.setting-change(root.data.id,
+                            root.data.option-values[self.current-index]);
+                    }
+                }
+            }
+            if root.data.kind == "bool": ThemedSwitch {
+                width: parent.width;
+                y: (parent.height - self.height) / 2;
+                text: root.data.value-label;
+                checked: root.data.value == "true";
+                toggled => {
+                    AppBridge.setting-change(root.data.id,
+                        self.checked ? "true" : "false");
+                }
+            }
+            if root.data.kind == "action": ToolButton {
+                enabled: !root.data.disabled;
+                width: parent.width;
+                y: (parent.height - self.height) / 2;
+                label: root.data.value-label;
+                clicked => { AppBridge.setting-change(root.data.id, "activate"); }
+            }
+            if root.data.kind == "info": Text {
+                width: parent.width;
+                height: 100%;
+                text: root.data.value;
+                color: Pal.text-secondary;
+                font-size: Metrics.font-size;
+                font-family: Metrics.font-family;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - Metrics.border-width;
+        width: parent.width;
+        height: Metrics.border-width;
+        background: Pal.border;
+    }
+}
+
+component CategoryButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    height: Metrics.row-height + 4px;
+    border-radius: Metrics.radius;
+    background: root.active ? Pal.surface
+        : category-hit.has-hover ? Pal.row-hover : Pal.clear;
+    if root.active: Rectangle {
+        x: 0px; y: 5px; width: 3px; height: parent.height - 10px;
+        border-radius: 1.5px;
+        background: Pal.accent-line;
+    }
+    Text {
+        x: Metrics.spacing * 1.5;
+        width: parent.width - self.x - Metrics.spacing;
+        height: 100%;
+        text: root.label;
+        color: root.active ? Pal.text-primary : Pal.text-secondary;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        font-weight: root.active ? 600 : 400;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    category-hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SettingsDialog inherits Window {
+    property <bool> use-dark-scheme: AppBridge.dark-theme;
+    property <length> row-height: Metrics.row-height * 2.5;
+    property <string> selected-category: "general";
+    property <string> category-title: root.selected-category == "appearance"
+        ? Tr.get("settings.category.appearance")
+        : root.selected-category == "tabs" ? Tr.get("settings.category.tabs")
+        : root.selected-category == "integration" ? Tr.get("settings.category.integration")
+        : root.selected-category == "shortcuts" ? Tr.get("settings.category.shortcuts")
+        : root.selected-category == "program" ? Tr.get("settings.category.program")
+        : root.selected-category == "icons" ? Tr.get("settings.category.icons")
+        : Tr.get("settings.category.general");
+
+    function select-category(category: string) {
+        root.selected-category = category;
+        settings-list.content-y = 0px;
+    }
+
+    title: AppBridge.settings-title;
+    background: Pal.surface;
+    preferred-width: 760px; preferred-height: 540px;
+    min-width: 660px; min-height: 460px;
+    default-font-size: Metrics.font-size;
+    default-font-family: Metrics.font-family;
+    accessible-role: AccessibleRole.form;
+    accessible-label: AppBridge.settings-title;
+    init => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed use-dark-scheme => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    dialog := Rectangle {
+        width: parent.width; height: parent.height; x: 0px; y: 0px;
+        background: Pal.surface;
+        border-width: Metrics.border-width;
+        border-color: Pal.border-strong;
+        border-radius: 0px;
+        clip: true;
+
+        VerticalLayout {
+            padding: Metrics.spacing * 2;
+            spacing: Metrics.spacing * 1.5;
+            Text {
+                height: Metrics.row-height;
+                text: AppBridge.settings-title;
+                color: Pal.text-primary;
+                font-size: Metrics.font-size + 4px;
+                font-family: Metrics.font-family;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: Metrics.spacing * 1.5;
+                Rectangle {
+                    width: 178px;
+                    background: Pal.surface-sunken;
+                    border-radius: Metrics.radius;
+                    border-width: Metrics.border-width;
+                    border-color: Pal.border;
+                    VerticalLayout {
+                        padding: Metrics.spacing;
+                        spacing: 3px;
+                        CategoryButton { label: Tr.get("settings.category.general"); active: root.selected-category == "general"; clicked => { root.select-category("general"); } }
+                        CategoryButton { label: Tr.get("settings.category.appearance"); active: root.selected-category == "appearance"; clicked => { root.select-category("appearance"); } }
+                        CategoryButton { label: Tr.get("settings.category.tabs"); active: root.selected-category == "tabs"; clicked => { root.select-category("tabs"); } }
+                        CategoryButton { label: Tr.get("settings.category.integration"); active: root.selected-category == "integration"; clicked => { root.select-category("integration"); } }
+                        CategoryButton { label: Tr.get("settings.category.shortcuts"); active: root.selected-category == "shortcuts"; clicked => { root.select-category("shortcuts"); } }
+                        CategoryButton { label: Tr.get("settings.category.program"); active: root.selected-category == "program"; clicked => { root.select-category("program"); } }
+                        CategoryButton { label: Tr.get("settings.category.icons"); active: root.selected-category == "icons"; clicked => { root.select-category("icons"); } }
+                        Rectangle { vertical-stretch: 1; background: Pal.clear; }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: Pal.surface;
+                    border-radius: Metrics.radius;
+                    border-width: Metrics.border-width;
+                    border-color: Pal.border;
+                    VerticalLayout {
+                        spacing: 0px;
+                        Rectangle {
+                            height: Metrics.row-height * 1.5;
+                            background: Pal.surface;
+                            Text {
+                                x: Metrics.spacing * 2;
+                                width: parent.width - Metrics.spacing * 4;
+                                height: 100%;
+                                text: root.category-title;
+                                color: Pal.text-primary;
+                                font-size: Metrics.font-size + 2px;
+                                font-family: Metrics.font-family;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        Rectangle { height: Metrics.border-width; background: Pal.border; }
+                        settings-list := Flickable {
+                            vertical-stretch: 1;
+                            content-width: self.width;
+                            content-height: Math.max(self.height,
+                                (AppBridge.settings-category-count(root.selected-category)
+                                    + AppBridge.settings-rows.length * 0)
+                                    * root.row-height);
+                            for setting[index] in AppBridge.settings-rows: SettingEditorRow {
+                                visible: setting.category == root.selected-category;
+                                x: 0px;
+                                y: setting.category-index * root.row-height;
+                                height: setting.category == root.selected-category
+                                    ? root.row-height : 0px;
+                                width: settings-list.width;
+                                data: setting;
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Metrics.spacing;
+                ToolButton { label: Tr.get("dialog.cancel"); clicked => { AppBridge.settings-close(false); } }
+                ToolButton { label: Tr.get("dialog.ok"); active: true; clicked => { AppBridge.settings-close(true); } }
+            }
+        }
+    }
+}

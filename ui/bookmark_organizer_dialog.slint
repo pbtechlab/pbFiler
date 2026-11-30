@@ -1,0 +1,295 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr, BookmarkOrganizerRow } from "models.slint";
+import { ToolButton } from "controls.slint";
+import { ListView, Palette } from "std-widgets.slint";
+
+component OrganizerRow inherits Rectangle {
+    in property <BookmarkOrganizerRow> item;
+    in property <bool> selected;
+    in property <bool> drop-target;
+    in property <bool> drop-after;
+    in property <bool> drop-into;
+    property <length> press-x;
+    property <length> press-y;
+    property <bool> did-drag;
+    callback chosen();
+    callback drag-started(length, length);
+    callback drag-moved(length, length);
+    callback drag-finished(length, length);
+    callback drag-cancelled();
+
+    height: 25px;
+    background: root.selected ? Pal.selected
+        : root.drop-target ? Pal.row-hover
+        : row-hit.has-hover ? Pal.row-hover : Pal.clear;
+
+    if root.drop-target: Rectangle {
+        x: 1px;
+        y: root.drop-into ? 1px : root.drop-after ? parent.height - 2px : 0px;
+        width: parent.width - 2px;
+        height: root.drop-into ? parent.height - 2px : 2px;
+        border-width: root.drop-into ? 1px : 0px;
+        border-color: Pal.text-primary;
+        background: root.drop-into ? Pal.clear : Pal.text-primary;
+    }
+    Rectangle {
+        x: 7px + root.item.depth * 18px;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        background: Pal.clear;
+        if root.item.kind == "separator": Rectangle {
+            y: 7px; width: 16px; height: 1px;
+            background: root.selected ? Pal.selected-text : Pal.text-primary;
+        }
+        if root.item.kind == "folder": Image {
+            width: 16px; height: 16px;
+            source: AppBridge.item-icon(root.item.path, AppBridge.icon-revision);
+            image-fit: contain;
+        }
+        if root.item.kind == "group": Image {
+            width: 16px; height: 16px;
+            source: @image-url("../resources/menu_icons/group-folder.svg");
+            image-fit: contain;
+        }
+        if root.item.kind == "file": Rectangle {
+            x: 3px; y: 1px; width: 10px; height: 14px;
+            border-radius: 1px;
+            border-width: Metrics.border-width;
+            border-color: root.selected ? Pal.selected-border : Pal.border-strong;
+            background: Pal.surface;
+        }
+    }
+    Text {
+        x: 29px + root.item.depth * 18px;
+        width: parent.width - self.x - 6px;
+        height: 100%;
+        text: root.item.title;
+        color: root.selected ? Pal.selected-text : Pal.text-primary;
+        font-size: Metrics.font-size;
+        font-family: Metrics.font-family;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    row-hit := TouchArea {
+        mouse-cursor: default;
+        clicked => { if !root.did-drag { root.chosen(); } }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.press-x = self.mouse-x;
+                root.press-y = self.mouse-y;
+                root.did-drag = false;
+                root.drag-started(self.mouse-x, self.mouse-y);
+            } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                root.drag-finished(self.mouse-x, self.mouse-y);
+            } else if event.kind == PointerEventKind.cancel {
+                root.drag-cancelled();
+            }
+        }
+        moved => {
+            if self.pressed {
+                if Math.abs(self.mouse-x - root.press-x) >= 6px
+                    || Math.abs(self.mouse-y - root.press-y) >= 6px { root.did-drag = true; }
+                if root.did-drag { root.drag-moved(self.mouse-x, self.mouse-y); }
+            }
+        }
+    }
+}
+
+// Modal editor. The controller owns the draft so Cancel restores the exact
+// hierarchy and ordering that existed when the dialog was opened.
+export component BookmarkOrganizerDialog inherits Window {
+    property <bool> use-dark-scheme: AppBridge.dark-theme;
+    init => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed use-dark-scheme => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    property <int> pane-index: AppBridge.active-pane;
+    property <[BookmarkOrganizerRow]> items: AppBridge.bookmark-organizer-rows;
+
+    property <string> selected-id: root.selected-index >= 0 && root.selected-index < root.items.length
+        ? root.items[root.selected-index].id : "";
+    property <string> selected-parent;
+    property <string> dragged-id;
+    property <int> selected-index: AppBridge.bookmark-organizer-selected;
+    property <int> drag-source-index: -1;
+    property <int> drop-index: -1;
+    property <bool> dragging;
+    property <bool> drop-after;
+    property <bool> drop-into;
+    property <length> pointer-view-y;
+    property <length> pointer-x;
+    function cancel-drag() {
+        root.dragging = false;
+        root.dragged-id = "";
+        root.drop-index = -1;
+    }
+    function update-target(content-y: length) {
+        root.drop-index = content-y < 0px ? -1
+            : Math.min(root.items.length, Math.floor(content-y / 25px));
+        let fraction = content-y / 25px - Math.floor(content-y / 25px);
+        root.drop-after = fraction >= 0.5;
+        root.drop-into = root.drop-index >= 0 && root.drop-index < root.items.length
+            && root.items[root.drop-index].kind == "group" && fraction >= 0.25 && fraction < 0.75;
+    }
+    Timer {
+        interval: 40ms;
+        running: root.dragging;
+        triggered => {
+            if root.pointer-view-y < 24px {
+                organizer-list.viewport-y = Math.min(0px, organizer-list.viewport-y + 12px);
+            } else if root.pointer-view-y > organizer-list.height - 24px {
+                organizer-list.viewport-y = Math.max(Math.min(0px,
+                    organizer-list.height - organizer-list.viewport-height), organizer-list.viewport-y - 12px);
+            }
+            root.update-target(root.pointer-view-y - organizer-list.viewport-y);
+        }
+    }
+    drag-keys := FocusScope {
+        width: 0px; height: 0px;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape && root.dragging { root.cancel-drag(); return accept; }
+            return reject;
+        }
+    }
+
+    title: "ブックマークの整理";
+    background: Pal.surface;
+    preferred-width: 660px; preferred-height: 620px;
+    min-width: 560px; min-height: 600px;
+    default-font-size: Metrics.font-size;
+    default-font-family: Metrics.font-family;
+
+    dialog := Rectangle {
+        width: parent.width; height: parent.height; x: 0px; y: 0px;
+        background: Pal.surface;
+        border-width: Metrics.border-width;
+        border-color: Pal.border-strong;
+        border-radius: 0px;
+        clip: true;
+
+        VerticalLayout {
+            padding: Metrics.spacing * 1.5;
+            spacing: Metrics.spacing;
+            Text {
+                height: 25px;
+                text: "ブックマークの整理";
+                color: Pal.text-primary;
+                font-size: Metrics.font-size + 3px;
+                font-family: Metrics.font-family;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                height: 40px;
+                text: AppBridge.bookmark-transfer-status;
+                color: Pal.text-primary;
+                font-size: Metrics.font-size;
+                font-family: Metrics.font-family;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Metrics.spacing * 1.5;
+                vertical-stretch: 1;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-width: Metrics.border-width;
+                    border-color: Pal.border-strong;
+                    background: Pal.input-bg;
+                    clip: true;
+                    organizer-list := ListView {
+                        width: parent.width;
+                        height: parent.height;
+                        for item[index] in root.items: OrganizerRow {
+                            width: parent.width;
+                            item: item;
+                            selected: root.selected-id == item.id;
+                            drop-target: root.dragging && root.drop-index == index;
+                            drop-after: root.drop-after;
+                            drop-into: root.drop-into;
+                            chosen => { AppBridge.bookmark-organizer-select(index); }
+                            drag-started(x, y) => {
+                                drag-keys.focus();
+                                AppBridge.bookmark-organizer-select(index);
+                                root.dragged-id = item.id;
+                                root.drag-source-index = index;
+                                root.drop-index = -1;
+                                root.dragging = false;
+                            }
+                            drag-moved(x, y) => {
+                                if root.dragged-id == "" { return; }
+                                root.dragging = true;
+                                root.pointer-x = x;
+                                root.pointer-view-y = index * 25px + y + organizer-list.viewport-y;
+                                root.update-target(index * 25px + y);
+                            }
+                            drag-finished(x, y) => {
+                                if root.dragging && root.dragged-id != "" && x >= 0px
+                                    && x < organizer-list.width && root.pointer-view-y >= 0px
+                                    && root.pointer-view-y < organizer-list.height && root.drop-index >= 0 {
+                                    let target = root.drop-index < root.items.length ? root.items[root.drop-index].id : "";
+                                    AppBridge.bookmark-organizer-drop(root.dragged-id, target,
+                                        root.drop-into, root.drop-after);
+                                }
+                                root.cancel-drag();
+                            }
+                            drag-cancelled => { root.cancel-drag(); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    width: 166px;
+                    spacing: 6px;
+                    ToolButton { width: 166px; label: "OK"; active: true; enabled: !AppBridge.bookmark-import-busy; clicked => { AppBridge.bookmark-organizer-close(true); } }
+                    ToolButton { width: 166px; label: "キャンセル"; clicked => { AppBridge.bookmark-organizer-close(false); } }
+                    ToolButton { width: 166px; label: "ヘルプ"; enabled: false; }
+                    Rectangle { height: 8px; background: Pal.clear; }
+                    ToolButton { width: 166px; label: "プロパティ(R)..."; enabled: root.selected-id != ""; clicked => { AppBridge.bookmark-properties(root.pane-index, root.selected-id); } }
+                    ToolButton { width: 166px; label: "追加(A)..."; clicked => { AppBridge.bookmark-organizer-add("bookmark"); } }
+                    ToolButton { width: 166px; label: "グループ(G)"; clicked => { AppBridge.bookmark-organizer-add("group"); } }
+                    ToolButton { width: 166px; label: "セパレータ(S)"; clicked => { AppBridge.bookmark-organizer-add("separator"); } }
+                    ToolButton { width: 166px; label: "削除(D)"; enabled: root.selected-id != ""; clicked => { AppBridge.bookmark-organizer-remove(); } }
+                    ToolButton { width: 166px; label: "全削除(M)"; enabled: root.items.length > 0; clicked => { AppBridge.bookmark-organizer-remove-all(); } }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        ToolButton { width: 80px; label: "上へ(P)"; enabled: root.selected-index > 0; clicked => { AppBridge.bookmark-organizer-move(root.selected-index, root.selected-index - 1); } }
+                        ToolButton { width: 80px; label: "下へ(N)"; enabled: root.selected-index >= 0 && root.selected-index + 1 < root.items.length; clicked => { AppBridge.bookmark-organizer-move(root.selected-index, root.selected-index + 1); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        ToolButton { width: 80px; label: "←"; enabled: root.selected-index >= 0; clicked => { AppBridge.bookmark-organizer-indent(-1); } }
+                        ToolButton { width: 80px; label: "→"; enabled: root.selected-index >= 0; clicked => { AppBridge.bookmark-organizer-indent(1); } }
+                    }
+                    Rectangle { vertical-stretch: 1; background: Pal.clear; }
+                    ToolButton { width: 166px; label: Tr.get("bookmark.export_button"); enabled: !AppBridge.bookmark-import-busy; clicked => { AppBridge.bookmark-organizer-save(); } }
+                    ToolButton { width: 166px; label: AppBridge.bookmark-import-busy ? Tr.get("action.cancel") : Tr.get("bookmark.import_button"); clicked => { AppBridge.bookmark-organizer-load(); } }
+                }
+            }
+        }
+
+        if root.dragging: Rectangle {
+            x: 14px;
+            y: parent.height - 40px;
+            width: Math.min(300px, drag-label.preferred-width + 28px);
+            height: 28px;
+            border-radius: Metrics.radius;
+            border-width: Metrics.border-width;
+            border-color: Pal.accent-line;
+            background: Pal.surface;
+            opacity: 1;
+            drag-label := Text {
+                x: 10px; width: parent.width - 20px; height: 100%;
+                text: "移動先を選択";
+                color: Pal.text-primary;
+                font-size: Metrics.font-size;
+                font-family: Metrics.font-family;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

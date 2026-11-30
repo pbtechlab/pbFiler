@@ -1,0 +1,18 @@
+file(REMOVE_RECURSE "${PBFILER_QA_DIRECTORY}")
+file(MAKE_DIRECTORY "${PBFILER_QA_DIRECTORY}/files/folder/nested" "${PBFILER_QA_DIRECTORY}/files/.hidden-folder" "${PBFILER_QA_DIRECTORY}/profile")
+file(WRITE "${PBFILER_QA_DIRECTORY}/files/folder/nested/original.txt" "12345678901")
+file(WRITE "${PBFILER_QA_DIRECTORY}/files/visible.txt" "visible")
+file(WRITE "${PBFILER_QA_DIRECTORY}/files/.hidden.txt" "hidden")
+file(WRITE "${PBFILER_QA_DIRECTORY}/profile/settings.json" "{\"schema\":2,\"showHiddenFiles\":true,\"paneCount\":1,\"singleInstance\":false}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env "PBFILER_DATA_DIR=${PBFILER_QA_DIRECTORY}/profile"
+    "${PBFILER_APP}" --qa-file-manager "${PBFILER_QA_DIRECTORY}/files"
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 30)
+message("${output}")
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "Controller test failed: ${result}\n${errors}")
+endif()
+file(READ "${PBFILER_QA_DIRECTORY}/profile/settings.json" saved)
+string(JSON show_hidden GET "${saved}" showHiddenFiles)
+if(show_hidden)
+    message(FATAL_ERROR "hidden-files setting was not persisted")
+endif()

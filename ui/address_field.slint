@@ -1,0 +1,82 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, PaneData } from "models.slint";
+import { LineField } from "controls.slint";
+
+export component AddressField inherits Rectangle {
+    in property <int> pane-index;
+    in property <PaneData> data;
+    in property <string> placeholder;
+    in property <string> font-family: Metrics.font-family;
+    callback accepted(string);
+    property <string> location-key: root.data.address-tab-id + "\n" + root.data.address;
+    property <bool> breadcrumb-mode: AppBridge.shift-pressed && hover.has-hover;
+    changed location-key => { field.text = root.data.address; }
+    property <int> reset-token: root.data.address-reset-token;
+    changed reset-token => { field.text = root.data.address; }
+    property <bool> editing: field.has-focus;
+    changed editing => {
+        if root.editing { AppBridge.set-active-pane(root.pane-index); }
+    }
+    height: 30px;
+
+    // An independent location binding survives edits to TextInput.text.
+    // Keep the editor alive beneath the crumbs so Ctrl+C still copies its text.
+    hover := TouchArea {
+        width: 100%; height: 100%;
+        mouse-cursor: MouseCursor.text;
+        field := LineField {
+            width: 100%; height: 100%; leading-space: 27px;
+            select-on-first-click: true;
+            font-family: root.font-family;
+            text: root.data.address;
+            placeholder: root.placeholder;
+            accepted(value) => { root.accepted(value); }
+            key-event(ev) => {
+                if ev.text == Key.F5 && AppBridge.key(root.pane-index, ev.text,
+                    (ev.modifiers.control || (AppBridge.command-shortcuts && ev.modifiers.meta)), ev.modifiers.shift, ev.modifiers.alt) {
+                    return accept;
+                }
+                reject
+            }
+        }
+        if root.breadcrumb-mode: Rectangle {
+            x: 29px; y: 1px; width: parent.width - 30px; height: parent.height - 2px;
+            background: Pal.input-bg;
+            clip: true;
+            Flickable {
+                width: 100%; height: 100%;
+                viewport-width: crumbs.preferred-width;
+                viewport-height: self.height;
+                crumbs := HorizontalLayout {
+                    width: self.preferred-width; height: parent.height;
+                    spacing: 4px; alignment: start;
+                    for crumb[index] in root.data.crumbs: Rectangle {
+                        width: label.preferred-width + 18px;
+                        height: parent.height;
+                        border-radius: Metrics.radius;
+                        border-width: Metrics.border-width;
+                        border-color: index + 1 == root.data.crumbs.length
+                            ? Pal.selected-border : hit.has-hover ? Pal.text-primary : Pal.text-muted;
+                        background: hit.pressed || index + 1 == root.data.crumbs.length
+                            ? Pal.selected : hit.has-hover ? Pal.row-hover : Pal.surface-sunken;
+                        label := Text {
+                            x: 9px; width: self.preferred-width; height: 100%;
+                            text: crumb.label; font-size: Metrics.font-size;
+                            font-family: root.font-family;
+                            color: hit.pressed || index + 1 == root.data.crumbs.length
+                                ? Pal.selected-text : Pal.accent-line;
+                            font-weight: index + 1 == root.data.crumbs.length ? 700 : 500;
+                            vertical-alignment: center;
+                        }
+                        hit := TouchArea {
+                            mouse-cursor: pointer;
+                            accessible-role: AccessibleRole.button;
+                            accessible-label: crumb.path;
+                            clicked => { field.clear-input-focus(); root.accepted(crumb.path); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

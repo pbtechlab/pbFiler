@@ -1,0 +1,746 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr, PaneData, BookmarkInfo } from "models.slint";
+import { ListView } from "std-widgets.slint";
+import { BookmarkNameTip } from "bookmark_name_tip.slint";
+
+component BookmarkGlyph inherits Rectangle {
+    in property <string> kind;
+    in property <bool> has-icon;
+    in property <string> item-path;
+    in property <image> icon;
+    width: 16px;
+    height: 16px;
+    background: Pal.clear;
+    if root.has-icon && root.kind != "group": Image {
+        width: 16px; height: 16px; source: root.icon; image-fit: contain;
+    }
+    if !root.has-icon && root.kind == "folder": Image {
+        width: 16px; height: 16px;
+        source: AppBridge.item-icon(root.item-path, AppBridge.icon-revision);
+        image-fit: contain;
+    }
+    if root.kind == "group": Image {
+        width: 16px; height: 16px;
+        source: @image-url("../resources/menu_icons/group-folder.svg");
+        image-fit: contain;
+    }
+    if !root.has-icon && root.kind == "file": Rectangle {
+        x: 3px; y: 1px; width: 10px; height: 14px;
+        border-radius: 2px;
+        border-width: Metrics.border-width;
+        border-color: Pal.accent-line;
+        background: Pal.surface;
+        Rectangle { x: 2px; y: 5px; width: 6px; height: Metrics.border-width; background: Pal.accent-line; }
+        Rectangle { x: 2px; y: 8px; width: 6px; height: Metrics.border-width; background: Pal.accent-line; }
+    }
+}
+
+component BookmarkChip inherits Rectangle {
+    in property <int> pane-index;
+    in property <BookmarkInfo> item;
+    callback activated();
+    callback organize();
+    callback properties();
+    callback remove();
+    in property <bool> external-context;
+    callback context-request(string);
+    in property <bool> global-dragging;
+    in property <string> global-drag-source;
+    // All drag geometry is expressed in BookmarkBar-local logical pixels.
+    // Do not mix TouchArea coordinates with absolute-position: on a scaled
+    // display those coordinate spaces do not have the same scale.
+    in property <length> drag-space-x;
+    in property <length> drag-space-y;
+    in property <length> global-drag-x;
+    in property <length> global-drag-y;
+    in property <bool> drop-target;
+    in property <bool> drop-after;
+    in property <bool> drop-into;
+    // Chips laid out top-to-bottom (group popup) must split the drop zone on
+    // the Y axis; the horizontal bar splits on X.
+    in property <bool> vertical-flow;
+    callback drag-begin(string, int, string, length, length, length);
+    callback drag-update(length, length);
+    callback drag-end();
+    callback drag-cancel();
+    callback drag-hover(string, int, bool, bool);
+    callback drag-leave(string);
+    callback name-tip(bool, string, length, length);
+    property <bool> name-tip-ready;
+    property <bool> name-tip-eligible: chip-hit.has-hover && !chip-hit.pressed
+        && root.visible && root.item.kind != "separator" && root.item.title != ""
+        && !root.dragging && !root.global-dragging && !AppBridge.native-bookmark-dragging;
+    changed name-tip-eligible => {
+        root.name-tip-ready = false;
+        if !root.name-tip-eligible { root.name-tip(false, "", 0px, 0px); }
+    }
+    Timer {
+        interval: 300ms;
+        running: root.name-tip-eligible && !root.name-tip-ready;
+        triggered => {
+            root.name-tip-ready = true;
+            root.name-tip(true, root.item.title,
+                root.drag-space-x + chip-hit.mouse-x + 12px,
+                root.drag-space-y + chip-hit.mouse-y + 18px);
+        }
+    }
+    property <bool> dragging;
+    out property <length> measured-width: root.item.kind == "separator" ? 10px
+        : !root.item.show-name && !root.vertical-flow ? 28px
+        : Math.min(180px, Math.max(36px, chip-label.preferred-width + 28px));
+    function publish-width() {
+        if root.item.parent-id == "" && !root.vertical-flow {
+            AppBridge.bookmark-measured(root.item.id, root.measured-width / 1px);
+        }
+    }
+    init => { root.publish-width(); }
+    changed measured-width => { root.publish-width(); }
+    changed item => {
+        root.publish-width();
+        root.name-tip-ready = false;
+        root.name-tip(false, "", 0px, 0px);
+    }
+    property <bool> drag-cancelled;
+    changed global-dragging => {
+        if !root.global-dragging && root.dragging {
+            root.dragging = false;
+            root.drag-cancelled = true;
+        }
+    }
+    property <length> drag-start-x;
+    property <length> drag-start-y;
+    property <bool> drop-hover: root.global-dragging && root.visible
+        && root.width > 0px && root.height > 0px
+        && root.item.id != root.global-drag-source
+        && root.global-drag-x >= root.drag-space-x - (root.vertical-flow ? 0px : 1px)
+        && root.global-drag-x < root.drag-space-x + root.width + (root.vertical-flow ? 0px : 1px)
+        && root.global-drag-y >= root.drag-space-y
+        && root.global-drag-y <= root.drag-space-y + root.height;
+
+    property <bool> drop-hover-after: root.vertical-flow
+        ? root.global-drag-y >= root.drag-space-y + root.height / 2
+        : root.global-drag-x >= root.drag-space-x + root.width / 2;
+
+    property <bool> drop-hover-into: root.item.kind == "group" && (root.vertical-flow
+        ? root.global-drag-y >= root.drag-space-y + root.height * 0.25
+            && root.global-drag-y < root.drag-space-y + root.height * 0.75
+        : root.global-drag-x >= root.drag-space-x + root.width * 0.25
+            && root.global-drag-x < root.drag-space-x + root.width * 0.75);
+
+    changed drop-hover => {
+        if root.drop-hover {
+            root.drag-hover(root.item.id, root.item.root-index, root.drop-hover-into,
+                root.drop-hover-after);
+        } else {
+            root.drag-leave(root.item.id);
+        }
+    }
+
+    // Crossing the midpoint without leaving the chip must still update the
+    // insertion side.
+    changed drop-hover-after => {
+        if root.drop-hover {
+            root.drag-hover(root.item.id, root.item.root-index, root.drop-hover-into,
+                root.drop-hover-after);
+        }
+    }
+
+    changed drop-hover-into => {
+        if root.drop-hover {
+            root.drag-hover(root.item.id, root.item.root-index, root.drop-hover-into,
+                root.drop-hover-after);
+        }
+    }
+
+    height: Metrics.row-height - 4px;
+    width: root.item.kind == "separator" ? 10px
+        : !root.item.show-name && !root.vertical-flow ? 28px
+        : Math.min(180px, Math.max(36px, chip-label.preferred-width + 28px));
+    border-radius: Metrics.radius / 2;
+    // A full fill only makes sense as "drop lands inside this" for a group;
+    // any other kind cannot contain a drop, so it must show only the
+    // boundary insertion line below, not a fill that implies otherwise.
+    background: root.drop-target && root.drop-into ? Pal.selected
+        : chip-hit.has-hover ? Pal.row-hover : Pal.clear;
+    opacity: 1;
+
+    if root.drop-target && root.drop-into: Rectangle {
+        z: 4;
+        x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+        border-width: Metrics.border-width;
+        border-color: Pal.selected-border;
+        border-radius: Metrics.radius / 2;
+        background: Pal.clear;
+    }
+
+    if root.drop-target && !root.drop-into && !root.vertical-flow: Rectangle {
+        z: 5;
+        x: root.drop-after ? parent.width : -2px;
+        y: 2px;
+        width: 2px;
+        height: parent.height - 4px;
+        border-radius: 1.5px;
+        background: Pal.accent-line;
+    }
+
+    if root.drop-target && !root.drop-into && root.vertical-flow: Rectangle {
+        z: 5;
+        x: 2px;
+        y: root.drop-after ? parent.height - 2px : 0px;
+        width: parent.width - 4px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Pal.accent-line;
+    }
+
+    if root.item.kind == "separator": Rectangle {
+        x: (parent.width - Metrics.border-width) / 2;
+        y: 5px;
+        width: Metrics.border-width;
+        height: parent.height - 10px;
+        background: Pal.border-strong;
+    }
+
+    chip-keys := FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape && root.dragging {
+                root.dragging = false;
+                root.drag-cancelled = true;
+                root.drag-cancel();
+                return accept;
+            }
+            return reject;
+        }
+    item-context := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: "プロパティ";
+                activated => { root.properties(); }
+            }
+            MenuItem {
+                title: "ブックマークバーの整理";
+                activated => { root.organize(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: Tr.get("bookmark.remove");
+                activated => { root.remove(); }
+            }
+        }
+        BookmarkGlyph {
+            x: root.item.show-name || root.vertical-flow ? 4px
+                : (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            kind: root.item.kind;
+            has-icon: root.item.has-icon;
+            item-path: root.item.path;
+            icon: root.item.icon;
+        }
+        chip-label := Text {
+            visible: root.item.show-name || root.vertical-flow;
+            x: 24px;
+            width: Math.max(0px, parent.width - 28px);
+            height: 100%;
+            text: root.item.title;
+            color: root.drop-target && root.drop-into ? Pal.selected-text : Pal.text-primary;
+            font-size: Metrics.font-size;
+            font-family: Metrics.font-family;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        chip-hit := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: root.item.title;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    root.name-tip-ready = true;
+                    root.name-tip(false, "", 0px, 0px);
+                }
+                if (event.button == PointerEventButton.right
+                    && event.kind == PointerEventKind.down) {
+                    root.dragging = false;
+                    if root.external-context {
+                        root.context-request(root.item.id);
+                    } else {
+                        item-context.show({ x: self.mouse-x, y: self.mouse-y });
+                    }
+                }
+                if (event.button == PointerEventButton.left
+                    && event.kind == PointerEventKind.down) {
+                    chip-keys.focus();
+                    root.drag-start-x = self.mouse-x;
+                    root.drag-start-y = self.mouse-y;
+                    root.dragging = false;
+                    root.drag-cancelled = false;
+                }
+                if (event.button == PointerEventButton.left
+                    && event.kind == PointerEventKind.up) {
+                    if (root.dragging) { root.drag-end(); }
+                    else if (!root.drag-cancelled && root.item.kind != "separator") { root.activated(); }
+                    root.dragging = false;
+                }
+                if (event.kind == PointerEventKind.cancel) {
+                    if root.dragging { root.drag-cancel(); }
+                    root.dragging = false;
+                }
+            }
+            moved => {
+                if (!self.pressed || root.drag-cancelled) { return; }
+                let delta-x = self.mouse-x - root.drag-start-x;
+                let delta-y = self.mouse-y - root.drag-start-y;
+                if ((Math.abs(delta-x) >= 6px || Math.abs(delta-y) >= 6px) && !root.dragging) {
+                    root.dragging = true;
+                    root.drag-begin(root.item.id, root.item.root-index,
+                        root.item.title, root.width,
+                        root.drag-space-x + self.mouse-x,
+                        root.drag-space-y + self.mouse-y);
+                }
+                if root.dragging {
+                    root.drag-update(root.drag-space-x + self.mouse-x,
+                        root.drag-space-y + self.mouse-y);
+                }
+            }
+        }
+    }
+    }
+}
+
+export component BookmarkBar inherits Rectangle {
+    in property <int> pane-index;
+    in property <PaneData> data;
+    out property <bool> name-tip-visible: root.bar-name-tip-visible && root.visible
+        && !root.item-dragging && !root.external-dragging;
+    out property <string> name-tip-text;
+    out property <length> name-tip-x;
+    out property <length> name-tip-y;
+    property <bool> bar-name-tip-visible;
+    property <bool> popup-name-tip-visible;
+    property <string> popup-name-tip-text;
+    property <length> popup-name-tip-x;
+    property <length> popup-name-tip-y;
+    out property <bool> drag-active: root.item-dragging;
+    out property <length> drag-local-x: root.drag-pointer-x;
+    out property <length> drag-local-y: root.drag-pointer-y;
+    out property <length> drag-width: root.drag-ghost-width;
+    out property <string> drag-text: root.drag-title;
+    // External drag (address-bar folder icon). Coordinates are BookmarkBar-local
+    // logical pixels, the same space the chips express drag-space-x/y in.
+    in property <bool> external-dragging;
+    in property <length> external-drag-x;
+    in property <length> external-drag-y;
+    changed external-dragging => {
+        if !root.external-dragging { root.external-drag-finish(); }
+    }
+    property <bool> group-popup-open;
+    property <length> popup-anchor-x:
+        Math.max(0px, Math.min(root.width - 300px, root.open-group-x));
+    property <bool> external-over-bar: root.external-dragging
+        && root.external-drag-x >= 0px && root.external-drag-x <= root.width
+        && root.external-drag-y >= 0px && root.external-drag-y <= root.height;
+    property <bool> external-over-popup: root.external-dragging
+        && root.group-popup-open
+        && root.external-drag-x >= root.popup-anchor-x
+        && root.external-drag-x <= root.popup-anchor-x + 300px
+        && root.external-drag-y >= root.height
+        && root.external-drag-y <= root.height + 300px;
+    // Drop descriptor published for the external drag source.
+    out property <bool> external-drop-valid: root.external-dragging
+        && (root.drag-target-id != "" || root.external-over-bar
+            || root.external-over-popup);
+    out property <string> external-drop-parent: root.drag-target-id != ""
+        ? (root.drag-target-group ? root.drag-target-id : root.drag-target-parent)
+        : (root.external-over-popup ? root.open-group-id : "");
+    out property <string> external-drop-target:
+        (root.drag-target-id != "" && !root.drag-target-group)
+            ? root.drag-target-id : "";
+    out property <bool> external-drop-after: root.drag-target-after;
+
+    public function external-drag-reset() {
+        root.group-popup-open = false;
+        root.drag-target-id = "";
+        root.drag-target-index = -1;
+        root.drag-target-group = false;
+        root.drag-target-after = false;
+        root.drag-target-parent = "";
+    }
+
+    public function external-drag-finish() {
+        if root.group-popup-open {
+            group-popup.close();
+            root.group-popup-open = false;
+        }
+        root.drag-target-id = "";
+        root.drag-target-index = -1;
+        root.drag-target-group = false;
+        root.drag-target-after = false;
+        root.drag-target-parent = "";
+    }
+
+    function open-group(id: string, title: string, anchor-x: length) {
+        root.popup-name-tip-visible = false;
+        root.bar-name-tip-visible = false;
+        root.open-group-id = id;
+        root.open-group-title = title;
+        root.open-group-x = anchor-x;
+        root.group-popup-open = true;
+        group-popup.show();
+    }
+
+    property <string> open-group-id;
+    property <string> open-group-title;
+    property <length> open-group-x;
+    property <bool> item-dragging;
+    property <string> drag-source-id;
+    property <int> drag-source-index: -1;
+    property <string> drag-target-id;
+    property <int> drag-target-index: -1;
+    property <bool> drag-target-group;
+    property <bool> drag-target-after;
+    property <string> drag-target-parent;
+    property <length> drag-pointer-x;
+    property <length> drag-pointer-y;
+    property <length> drag-ghost-width;
+    property <string> drag-title;
+    property <bool> drag-over-empty-bar: root.item-dragging
+        && root.drag-target-id == ""
+        && root.drag-pointer-x >= bar-space.x
+        && root.drag-pointer-x <= root.width
+        && root.drag-pointer-y >= 0px
+        && root.drag-pointer-y <= root.height;
+
+    height: Metrics.row-height;
+    background: Pal.toolbar-bg;
+    clip: false;
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: Tr.get("bookmark.add_current");
+                activated => { AppBridge.bookmark-add(root.pane-index, ""); }
+            }
+            MenuItem {
+                title: Tr.get("bookmark.new_group");
+                activated => { AppBridge.bookmark-new-group(root.pane-index, ""); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "ブックマークバーの整理";
+                activated => { AppBridge.bookmark-organize(root.pane-index); }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 2px;
+            alignment: start;
+            for bookmark[index] in AppBridge.bookmark-children(root.data.bookmarks, ""): BookmarkChip {
+                width: self.measured-width;
+                pane-index: root.pane-index;
+                item: bookmark;
+                name-tip(show, text, x, y) => {
+                    root.name-tip-text = text;
+                    root.name-tip-x = x;
+                    root.name-tip-y = y;
+                    root.bar-name-tip-visible = show;
+                }
+                drag-space-x: self.x;
+                drag-space-y: self.y;
+                global-dragging: root.item-dragging || root.external-dragging;
+                global-drag-source: root.item-dragging ? root.drag-source-id : "";
+                global-drag-x: root.item-dragging
+                    ? root.drag-pointer-x : root.external-drag-x;
+                global-drag-y: root.item-dragging
+                    ? root.drag-pointer-y : root.external-drag-y;
+                drop-target: AppBridge.native-bookmark-dragging
+                    ? AppBridge.native-drop-pane == root.pane-index
+                        && (bookmark.id == AppBridge.native-bookmark-target
+                            || (bookmark.kind == "group" && bookmark.id == AppBridge.native-bookmark-parent))
+                    : (root.item-dragging || root.external-dragging) && root.drag-target-id == bookmark.id;
+                drop-after: AppBridge.native-bookmark-dragging
+                    ? AppBridge.native-bookmark-after : root.drag-target-after;
+                drop-into: AppBridge.native-bookmark-dragging
+                    ? bookmark.id == AppBridge.native-bookmark-parent
+                    : root.drag-target-group;
+                chip-title := Text { visible: false; text: bookmark.title; font-size: Metrics.font-size; }
+                organize => { AppBridge.bookmark-organize(root.pane-index); }
+                properties => {
+                    AppBridge.bookmark-properties(root.pane-index, bookmark.id);
+                }
+                remove => {
+                    AppBridge.bookmark-remove(root.pane-index, bookmark.id);
+                }
+                drag-begin(id, index, title, width, absolute-x, absolute-y) => {
+                    root.item-dragging = true;
+                    root.drag-source-id = id;
+                    root.drag-source-index = index;
+                    root.drag-target-id = "";
+                    root.drag-target-index = -1;
+                    root.drag-target-group = false;
+                    root.drag-target-after = false;
+                    root.drag-title = title;
+                    root.drag-ghost-width = width;
+                    root.drag-pointer-x = absolute-x;
+                    root.drag-pointer-y = absolute-y;
+                    AppBridge.bookmark-drag-visual(true, title, width / 1px);
+                }
+                drag-update(absolute-x, absolute-y) => {
+                    root.drag-pointer-x = absolute-x;
+                    root.drag-pointer-y = absolute-y;
+                    AppBridge.bookmark-drag-visual(true, root.drag-title,
+                        root.drag-ghost-width / 1px);
+                }
+                drag-hover(id, index, into, after) => {
+                    root.drag-target-id = id;
+                    root.drag-target-index = index;
+                    root.drag-target-group = into;
+                    root.drag-target-after = after;
+                    root.drag-target-parent = "";
+                    // An external drag over a group opens it so the user can
+                    // keep dragging into a precise slot inside the group.
+                    if root.external-dragging && !AppBridge.native-bookmark-dragging && into
+                        && (!root.group-popup-open || root.open-group-id != id) {
+                        root.open-group(id, bookmark.title, self.x);
+                    }
+                }
+                drag-leave(id) => {
+                    if root.drag-target-id == id {
+                        root.drag-target-id = "";
+                        root.drag-target-index = -1;
+                        root.drag-target-group = false;
+                        root.drag-target-after = false;
+                    }
+                }
+                drag-end => {
+                    let source = root.drag-source-id;
+                    let target = root.drag-target-id;
+                    let into = root.drag-target-group;
+                    let after = root.drag-target-after;
+                    let to-root = root.drag-over-empty-bar;
+                    root.item-dragging = false;
+                    root.drag-source-id = "";
+                    root.drag-target-id = "";
+                    AppBridge.bookmark-drag-visual(false, "", 0);
+                    if source != "" && target != "" && source != target {
+                        AppBridge.bookmark-bar-drop(root.pane-index,
+                            source, target, into, after);
+                    } else if source != "" && to-root {
+                        AppBridge.bookmark-bar-drop(root.pane-index,
+                            source, "", false, true);
+                    }
+                }
+                drag-cancel => {
+                    root.item-dragging = false;
+                    root.drag-source-id = "";
+                    root.drag-target-id = "";
+                    AppBridge.bookmark-drag-visual(false, "", 0);
+                }
+                activated => {
+                    if (bookmark.kind == "group") {
+                        // The popup is declared below an anchor inside BookmarkBar,
+                        // so use the chip's layout-local coordinate exactly once.
+                        root.open-group(bookmark.id, bookmark.title, self.x);
+                    } else {
+                        AppBridge.bookmark-open(root.pane-index, bookmark.id);
+                    }
+                }
+            }
+            bar-space := Rectangle { horizontal-stretch: 1; background: Pal.clear; }
+        }
+    }
+    Rectangle { y: parent.height - Metrics.border-width; height: Metrics.border-width; width: 100%; background: Pal.border; }
+
+    if root.drag-over-empty-bar: Rectangle {
+        z: 20;
+        x: 1px; y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-width: Metrics.border-width;
+        border-color: Pal.accent-line;
+        border-radius: Metrics.radius / 2;
+        background: Pal.accent.transparentize(0.92);
+    }
+
+    popup-anchor := Rectangle {
+        // Anchor the popup to a real item positioned inside BookmarkBar.  A
+        // PopupWindow's coordinates are relative to its declaration parent;
+        // keeping the popup at 0,0 avoids mixing window, bar and layout spaces.
+        x: root.popup-anchor-x;
+        y: root.height;
+        width: 0px;
+        height: 0px;
+        background: Pal.clear;
+    group-popup := PopupWindow {
+        x: 0px;
+        y: 0px;
+        width: 300px;
+        height: 300px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Pal.surface;
+            border-width: Metrics.border-width;
+            border-color: Pal.border;
+            border-radius: Metrics.radius;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 3px;
+                Text {
+                    height: Metrics.row-height;
+                    text: root.open-group-title;
+                    color: Pal.text-primary;
+                    font-size: Metrics.font-size;
+                    font-family: Metrics.font-family;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for child[index] in AppBridge.bookmark-children(root.data.bookmarks, root.open-group-id): BookmarkChip {
+                        height: Metrics.row-height;
+                        width: parent.width;
+                        pane-index: root.pane-index;
+                        item: child;
+                        name-tip(show, text, x, y) => {
+                            root.popup-name-tip-text = text;
+                            root.popup-name-tip-x = x - root.popup-anchor-x;
+                            root.popup-name-tip-y = y - root.height;
+                            root.popup-name-tip-visible = show;
+                        }
+                        // Keep the context menu owned by the clicked chip.  A
+                        // position captured inside PopupWindow must not be
+                        // forwarded to a ContextMenuArea in the parent window:
+                        // those are different coordinate spaces on Windows.
+                        external-context: false;
+                        vertical-flow: true;
+                        // Convert the popup row's local position into the same
+                        // BookmarkBar-local space used by root bar items.
+                        drag-space-x: popup-anchor.x + self.x;
+                        drag-space-y: root.height + 6px + Metrics.row-height
+                            + 3px + self.y;
+                        global-dragging: root.item-dragging || root.external-dragging;
+                        global-drag-source: root.item-dragging
+                            ? root.drag-source-id : "";
+                        global-drag-x: root.item-dragging
+                            ? root.drag-pointer-x : root.external-drag-x;
+                        global-drag-y: root.item-dragging
+                            ? root.drag-pointer-y : root.external-drag-y;
+                        drop-target: (root.item-dragging || root.external-dragging)
+                            && root.drag-target-id == child.id;
+                        drop-after: root.drag-target-after;
+                        drop-into: root.drag-target-group;
+                        drag-begin(id, item-index, title, width, absolute-x, absolute-y) => {
+                            root.item-dragging = true;
+                            root.drag-source-id = id;
+                            root.drag-source-index = item-index;
+                            root.drag-target-id = "";
+                            root.drag-target-index = -1;
+                            root.drag-target-group = false;
+                            root.drag-target-after = false;
+                            root.drag-title = title;
+                            root.drag-ghost-width = width;
+                            root.drag-pointer-x = absolute-x;
+                            root.drag-pointer-y = absolute-y;
+                            AppBridge.bookmark-drag-visual(true, title,
+                                width / 1px);
+                        }
+                        drag-update(absolute-x, absolute-y) => {
+                            root.drag-pointer-x = absolute-x;
+                            root.drag-pointer-y = absolute-y;
+                            AppBridge.bookmark-drag-visual(true,
+                                root.drag-title, root.drag-ghost-width / 1px);
+                        }
+                        drag-hover(id, item-index, into, after) => {
+                            root.drag-target-id = id;
+                            root.drag-target-index = item-index;
+                            root.drag-target-group = into;
+                            root.drag-target-after = after;
+                            root.drag-target-parent = root.open-group-id;
+                        }
+                        drag-leave(id) => {
+                            if root.drag-target-id == id {
+                                root.drag-target-id = "";
+                                root.drag-target-index = -1;
+                                root.drag-target-group = false;
+                                root.drag-target-after = false;
+                            }
+                        }
+                        drag-end => {
+                            let source = root.drag-source-id;
+                            let target = root.drag-target-id;
+                            let into = root.drag-target-group;
+                            let after = root.drag-target-after;
+                            let to-root = root.drag-over-empty-bar;
+                            root.item-dragging = false;
+                            root.drag-source-id = "";
+                            root.drag-target-id = "";
+                            AppBridge.bookmark-drag-visual(false, "", 0);
+                            if source != "" && target != "" && source != target {
+                                AppBridge.bookmark-bar-drop(root.pane-index,
+                                    source, target, into, after);
+                            } else if source != "" && to-root {
+                                AppBridge.bookmark-bar-drop(root.pane-index,
+                                    source, "", false, true);
+                            }
+                        }
+                        drag-cancel => {
+                            root.item-dragging = false;
+                            root.drag-source-id = "";
+                            root.drag-target-id = "";
+                            AppBridge.bookmark-drag-visual(false, "", 0);
+                        }
+                        organize => {
+                            group-popup.close();
+                            AppBridge.bookmark-organize(root.pane-index);
+                        }
+                        properties => {
+                            AppBridge.bookmark-properties(root.pane-index, child.id);
+                            group-popup.close();
+                        }
+                        remove => {
+                            AppBridge.bookmark-remove(root.pane-index, child.id);
+                            group-popup.close();
+                        }
+                        activated => {
+                            if (child.kind == "group") {
+                                root.open-group-id = child.id;
+                                root.open-group-title = child.title;
+                            } else {
+                                group-popup.close();
+                                AppBridge.bookmark-open(root.pane-index, child.id);
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: Metrics.row-height;
+                    background: group-add-hit.has-hover ? Pal.row-hover : Pal.clear;
+                    Text {
+                        x: 8px; width: parent.width - 16px; height: 100%;
+                        text: "+  " + Tr.get("bookmark.add_current");
+                        color: Pal.text-primary; font-size: Metrics.font-size;
+                        font-family: Metrics.font-family; vertical-alignment: center;
+                    }
+                    group-add-hit := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            group-popup.close();
+                            AppBridge.bookmark-add(root.pane-index, root.open-group-id);
+                        }
+                    }
+                }
+            }
+            popup-name-tip := BookmarkNameTip {
+                z: 700;
+                visible: root.popup-name-tip-visible && root.group-popup-open
+                    && !root.item-dragging && !root.external-dragging;
+                text: root.popup-name-tip-text;
+                available-width: parent.width - 16px;
+                x: Math.max(8px, Math.min(parent.width - self.width - 8px, root.popup-name-tip-x));
+                y: Math.max(8px, Math.min(parent.height - self.height - 8px, root.popup-name-tip-y));
+            }
+        }
+    }
+    }
+
+}

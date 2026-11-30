@@ -1,0 +1,211 @@
+import { Pal, Metrics } from "theme.slint";
+import { ToolButton } from "controls.slint";
+import { CheckBox, ComboBox, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { AppBridge } from "models.slint";
+
+// Pane-local editor for the Details view. The owning FileList keeps the live
+// preview state; the controller only has to persist the values on `accepted`.
+export component ColumnSettingsDialog inherits Window {
+    property <bool> use-dark-scheme: AppBridge.dark-theme;
+    property <float> selected-width: AppBridge.column-settings-selected >= 0
+        && AppBridge.column-settings-selected < AppBridge.column-settings-columns.length
+        ? AppBridge.column-settings-columns[AppBridge.column-settings-selected].width : 120;
+    title: AppBridge.column-settings-title;
+    background: Pal.surface;
+    preferred-width: 800px;
+    preferred-height: 570px;
+    min-width: 680px;
+    min-height: 490px;
+    default-font-size: Metrics.font-size;
+    default-font-family: Metrics.font-family;
+    init => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed use-dark-scheme => {
+        Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    function move-selected(delta: int) {
+        let target = Math.max(0, Math.min(AppBridge.column-settings-columns.length - 1,
+            AppBridge.column-settings-selected + delta));
+        if (target != AppBridge.column-settings-selected) {
+            AppBridge.column-settings-move(AppBridge.column-settings-selected, target);
+        }
+    }
+
+    dialog := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        x: 0px;
+        y: 0px;
+        background: Pal.surface;
+        border-width: Metrics.border-width;
+        border-color: Pal.border-strong;
+        border-radius: 0px;
+        clip: true;
+
+        VerticalLayout {
+            padding: Metrics.spacing * 1.5;
+            spacing: Metrics.spacing;
+            Text {
+                height: Metrics.row-height;
+                text: AppBridge.column-settings-title;
+                color: Pal.text-primary;
+                font-size: Metrics.font-size + 3px;
+                font-family: Metrics.font-family;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            HorizontalLayout {
+                height: Metrics.row-height + 2px;
+                spacing: Metrics.spacing;
+                Text { width: 78px; text: "設定対象:"; color: Pal.text-primary; font-size: Metrics.font-size; font-family: Metrics.font-family; vertical-alignment: center; }
+                ComboBox { width: 250px; model: ["現在のフォルダー", "現在のフォルダーの配下すべて", "既定", "すべてのフォルダー"]; current-index: 0; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Rectangle { height: Metrics.border-width; background: Pal.border; }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: Metrics.spacing * 1.5;
+                VerticalLayout {
+                    horizontal-stretch: 5;
+                    spacing: Metrics.spacing;
+                    HorizontalLayout {
+                        height: Metrics.row-height;
+                        spacing: Metrics.spacing;
+                        Text { width: 82px; text: "表示方法:"; color: Pal.text-primary; font-size: Metrics.font-size; font-family: Metrics.font-family; vertical-alignment: center; }
+                        ComboBox { width: 110px; model: ["詳細", "一覧", "アイコン"]; current-index: 0; }
+                    }
+                    Text { height: 20px; text: "詳細表示のカラム内容:"; color: Pal.text-primary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-width: Metrics.border-width;
+                        border-color: Pal.border-strong;
+                        background: Pal.list-bg;
+                        VerticalLayout {
+                            spacing: 0px;
+                            Rectangle {
+                                height: Metrics.row-height;
+                                background: Pal.toolbar-bg;
+                                Text { x: 8px; width: parent.width - 150px; height: 100%; text: "項目名"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; font-weight: 600; vertical-alignment: center; }
+                                Text { x: parent.width - 142px; width: 72px; height: 100%; text: "文字幅"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; font-weight: 600; vertical-alignment: center; }
+                                Text { x: parent.width - 70px; width: 62px; height: 100%; text: "ソート"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; font-weight: 600; vertical-alignment: center; }
+                            }
+                            for column[index] in AppBridge.column-settings-columns: Rectangle {
+                                height: Metrics.row-height;
+                                background: AppBridge.column-settings-selected == index ? Pal.row-hover : Pal.list-bg;
+                                CheckBox {
+                                    x: 5px; y: (parent.height - self.height) / 2;
+                                    text: column.label;
+                                    checked: column.visible;
+                                    enabled: column.id != "name";
+                                    toggled => {
+                                        AppBridge.column-settings-toggle(index, self.checked);
+                                    }
+                                }
+                                Text { x: parent.width - 142px; width: 72px; height: 100%; text: Math.round(column.width / 8) + ".00"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; vertical-alignment: center; }
+                                Text { x: parent.width - 70px; width: 62px; height: 100%; text: ""; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; vertical-alignment: center; }
+                                TouchArea { clicked => { AppBridge.column-settings-select(index); } }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        height: Metrics.row-height + 2px;
+                        spacing: Metrics.spacing;
+                        ToolButton { label: "上へ"; clicked => { root.move-selected(-1); } }
+                        ToolButton { label: "下へ"; clicked => { root.move-selected(1); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        ToolButton {
+                            label: "ソートに設定";
+                            enabled: AppBridge.column-settings-selected >= 0
+                                && AppBridge.column-settings-selected < AppBridge.column-settings-columns.length
+                                && AppBridge.column-settings-columns[AppBridge.column-settings-selected].sort-index >= 0;
+                            clicked => {
+                                AppBridge.sort(AppBridge.active-pane,
+                                    AppBridge.column-settings-columns[AppBridge.column-settings-selected].sort-index);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        height: Metrics.row-height + 2px;
+                        spacing: Metrics.spacing;
+                        Text { width: 68px; text: "文字幅:"; color: Pal.text-primary; font-size: Metrics.font-size; font-family: Metrics.font-family; vertical-alignment: center; }
+                        LineEdit {
+                            width: 74px;
+                            text: "" + Math.round(root.selected-width);
+                            accepted => {
+                                AppBridge.column-settings-width(
+                                    AppBridge.column-settings-selected,
+                                    Math.round(self.text.to-float()));
+                            }
+                        }
+                        Text { width: 62px; text: "縮小版:"; color: Pal.text-primary; font-size: Metrics.font-size; font-family: Metrics.font-family; vertical-alignment: center; }
+                        ComboBox { width: 78px; model: ["32", "48", "64", "96", "128"]; current-index: 2; }
+                    }
+                    HorizontalLayout {
+                        height: Metrics.row-height + 2px;
+                        spacing: Metrics.spacing;
+                        ToolButton { label: "リセット"; clicked => { AppBridge.column-settings-reset(); } }
+                        ToolButton { label: "コピー"; clicked => { AppBridge.column-settings-copy(); } }
+                        ToolButton { label: "貼り付け"; clicked => { AppBridge.column-settings-paste(); } }
+                    }
+                }
+                VerticalLayout {
+                    width: 150px;
+                    alignment: center;
+                    spacing: Metrics.spacing;
+                    ToolButton {
+                        label: "← 追加";
+                        enabled: AppBridge.column-settings-selected >= 0;
+                        clicked => { AppBridge.column-settings-toggle(AppBridge.column-settings-selected, true); }
+                    }
+                    ToolButton {
+                        label: "削除 →";
+                        enabled: AppBridge.column-settings-selected >= 0
+                            && AppBridge.column-settings-columns[AppBridge.column-settings-selected].id != "name";
+                        clicked => { AppBridge.column-settings-toggle(AppBridge.column-settings-selected, false); }
+                    }
+                    Rectangle { height: 22px; }
+                    ToolButton { label: "← 未使用を全て追加"; clicked => { AppBridge.column-settings-all(true); } }
+                    ToolButton { label: "未使用を全て削除 →"; clicked => { AppBridge.column-settings-all(false); } }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 4;
+                    spacing: Metrics.spacing;
+                    Text { height: 20px; text: "利用できるすべてのプロパティ:"; color: Pal.text-primary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-width: Metrics.border-width;
+                        border-color: Pal.border-strong;
+                        background: Pal.list-bg;
+                        clip: true;
+                        VerticalLayout {
+                            padding: Metrics.spacing;
+                            spacing: 3px;
+                            Text { text: "⊟ 秀丸ファイラー専用"; color: Pal.text-primary; font-size: Metrics.font-size; font-family: Metrics.font-family; font-weight: 600; }
+                            Text { text: "   ファイルのあるフォルダー"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                            Text { text: "   CPU"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                            Text { text: "   拡張子"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                            Text { text: "   コメント"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                            Text { text: "⊟ 基本"; color: Pal.text-primary; font-size: Metrics.font-size; font-family: Metrics.font-family; font-weight: 600; }
+                            Text { text: "   名前"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                            Text { text: "   サイズ"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                            Text { text: "   更新日時"; color: Pal.text-secondary; font-size: Metrics.font-size; font-family: Metrics.font-family; }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+                    ToolButton { label: "専用プロパティの設定…"; }
+                }
+            }
+            HorizontalLayout {
+                height: Metrics.row-height + 4px;
+                spacing: Metrics.spacing;
+                ToolButton { label: "利用できるすべてのプロパティを隠す"; }
+                Rectangle { horizontal-stretch: 1; }
+                ToolButton { label: "OK"; active: true; clicked => { AppBridge.column-settings-close(true); } }
+                ToolButton { label: "キャンセル"; clicked => { AppBridge.column-settings-close(false); } }
+                ToolButton { label: "ヘルプ"; }
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+OpenMoji 17.0.0
+
+Emoji artwork by OpenMoji — the open-source emoji and icon project.
+Benedikt Groß, Daniel Utz, HfG Schwäbisch Gmünd and the OpenMoji contributors.
+https://openmoji.org/
+https://github.com/hfg-gmuend/openmoji/releases/tag/17.0.0
+
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+https://creativecommons.org/licenses/by-sa/4.0/
+The full license is included in licenses/OpenMoji-CC-BY-SA-4.0.txt.
+Individual artwork authors are retained in AUTHORS.json and catalog.json.
+
+The original color and black SVG artwork is optionally downloaded unchanged from the official npm package. Artwork is not included in the application ZIP or source tree.
+Filenames and catalog metadata are adapted for pbFiler.
+OpenMoji artwork and its derived catalog metadata remain under CC BY-SA 4.0.
+The pbFiler application code has a separate MIT license.

@@ -1,0 +1,416 @@
+import { Pal, Metrics } from "theme.slint";
+import { AppBridge, Tr, PaneData, FileDropHit } from "models.slint";
+import { ToolButton, LineField } from "controls.slint";
+import { AddressField } from "address_field.slint";
+import { FileList } from "file_list.slint";
+import { Sidebar } from "sidebar.slint";
+import { TabBar } from "tab_bar.slint";
+import { BookmarkBar } from "bookmark_bar.slint";
+import { BookmarkNameTip } from "bookmark_name_tip.slint";
+import { DriveBar } from "drive_bar.slint";
+
+export component PaneContent inherits Rectangle {
+    in property <int> pane-index;
+    in property <PaneData> data;
+    property <length> sidebar-width: Math.min(root.width * 0.6,
+        Math.max(120px, root.data.sidebar.width-px * 1px));
+    property <bool> address-dragging;
+    property <length> address-drag-start-x;
+    property <length> address-drag-start-y;
+    property <length> address-drag-x;
+    property <length> address-drag-y;
+    background: Pal.surface;
+    border-width: 0px;
+
+    public function native-drop-hit(local-x: length, local-y: length) -> FileDropHit {
+        let tab-hit = tabs.native-drop-hit(
+            local-x - (tabs.absolute-position.x - root.absolute-position.x),
+            local-y - (tabs.absolute-position.y - root.absolute-position.y));
+        if tab-hit.valid { return tab-hit; }
+        let bar-x = bookmarks.absolute-position.x - root.absolute-position.x;
+        let bar-y = bookmarks.absolute-position.y - root.absolute-position.y;
+        if bookmarks.visible && bookmarks.external-drop-valid && local-x >= bar-x
+            && local-x < bar-x + bookmarks.width && local-y >= bar-y
+            && local-y < bar-y + bookmarks.height {
+            return AppBridge.bookmark-target-at(root.pane-index, (local-x - bar-x) / 1px,
+                bookmarks.absolute-position.x / 1px, bookmarks.absolute-position.y / 1px,
+                bookmarks.width / 1px, bookmarks.height / 1px);
+        }
+        let sidebar-x = sidebar.absolute-position.x - root.absolute-position.x;
+        let sidebar-y = sidebar.absolute-position.y - root.absolute-position.y;
+        if sidebar.visible && local-x >= sidebar-x
+            && local-x < sidebar-x + sidebar.width
+            && local-y >= sidebar-y && local-y < sidebar-y + sidebar.height {
+            let target = sidebar.native-drop-path-at(local-y - sidebar-y);
+            if target != "" {
+                return { valid: true, pane: root.pane-index, row: -1, path: target,
+                    target-x: sidebar.absolute-position.x / 1px,
+                    target-y: (sidebar.absolute-position.y + sidebar.native-drop-row-top(local-y - sidebar-y)) / 1px,
+                    target-width: sidebar.width / 1px, target-height: Metrics.row-height / 1px };
+            }
+        }
+        let list-x = file-list.absolute-position.x - root.absolute-position.x;
+        let list-y = file-list.absolute-position.y - root.absolute-position.y;
+        if local-x >= list-x && local-x < list-x + file-list.width
+            && local-y >= list-y && local-y < list-y + file-list.height {
+            return file-list.native-drop-hit(local-x - list-x, local-y - list-y);
+        }
+        return { valid: false, pane: -1, row: -1, path: "" };
+    }
+
+    VerticalLayout {
+        padding: 0px;
+        spacing: 0px;
+        navigation := Rectangle {
+            height: Metrics.toolbar-height;
+            background: Pal.toolbar-bg;
+            HorizontalLayout {
+                padding: 6px;
+                spacing: 4px;
+                ToolButton { icon-kind: "back"; label: ""; enabled: root.data.can-back; clicked => { AppBridge.back(root.pane-index); } }
+                ToolButton { icon-kind: "forward"; label: ""; enabled: root.data.can-forward; clicked => { AppBridge.forward(root.pane-index); } }
+                ToolButton { icon-kind: "up"; label: ""; clicked => { AppBridge.up(root.pane-index); } }
+                ToolButton { icon-kind: "refresh"; label: ""; clicked => { AppBridge.refresh(root.pane-index); } }
+                address-wrap := Rectangle {
+                    horizontal-stretch: 3;
+                    height: 30px;
+                    background: Pal.clear;
+                address-folder := Rectangle {
+                    z: 2;
+                    x: 1px;
+                    y: 1px;
+                    width: 28px;
+                    height: 28px;
+                    border-radius: Metrics.radius;
+                    background: address-hit.pressed ? Pal.surface-sunken
+                        : address-hit.has-hover ? Pal.row-hover : Pal.clear;
+                    Image {
+                        x: 5px; y: 5px; width: 18px; height: 18px;
+                        source: AppBridge.item-icon(root.data.address, AppBridge.icon-revision);
+                        image-fit: contain;
+                    }
+                    address-hit := TouchArea {
+                        mouse-cursor: grab;
+                        accessible-role: AccessibleRole.button;
+                        accessible-label: root.data.address;
+                        pointer-event(ev) => {
+                            let pointer-x = self.absolute-position.x + self.mouse-x
+                                - root.absolute-position.x;
+                            let pointer-y = self.absolute-position.y + self.mouse-y
+                                - root.absolute-position.y;
+                            if (ev.kind == PointerEventKind.down
+                                && ev.button == PointerEventButton.left) {
+                                root.address-drag-start-x = pointer-x;
+                                root.address-drag-start-y = pointer-y;
+                                root.address-drag-x = pointer-x;
+                                root.address-drag-y = pointer-y;
+                                root.address-dragging = false;
+                                bookmarks.external-drag-reset();
+                            }
+                            if (ev.kind == PointerEventKind.up
+                                && ev.button == PointerEventButton.left) {
+                                root.address-drag-x = pointer-x;
+                                root.address-drag-y = pointer-y;
+                                if (root.address-dragging && bookmarks.external-drop-valid) {
+                                    AppBridge.bookmark-add-folder(root.pane-index,
+                                        bookmarks.external-drop-parent,
+                                        bookmarks.external-drop-target,
+                                        bookmarks.external-drop-after);
+                                }
+                                root.address-dragging = false;
+                                bookmarks.external-drag-finish();
+                            }
+                            if (ev.kind == PointerEventKind.cancel) {
+                                root.address-dragging = false;
+                                bookmarks.external-drag-finish();
+                            }
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.address-drag-x = self.absolute-position.x + self.mouse-x
+                                    - root.absolute-position.x;
+                                root.address-drag-y = self.absolute-position.y + self.mouse-y
+                                    - root.absolute-position.y;
+                                if (Math.abs(root.address-drag-x - root.address-drag-start-x) >= 5px
+                                    || Math.abs(root.address-drag-y - root.address-drag-start-y) >= 5px) {
+                                    root.address-dragging = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                address := AddressField {
+                    x: 0px;
+                    width: parent.width;
+                    pane-index: root.pane-index;
+                    data: root.data;
+                    font-family: AppBridge.path-font-family != ""
+                        ? AppBridge.path-font-family : Metrics.font-family;
+                    placeholder: Tr.get("address.placeholder");
+                    accepted(value) => { AppBridge.navigate(root.pane-index, value); }
+                }
+                }
+            }
+            Rectangle { y: parent.height - Metrics.border-width; height: Metrics.border-width; width: 100%; background: Pal.border; }
+        }
+        DriveBar { pane-index: root.pane-index; data: root.data; }
+        bookmarks := BookmarkBar {
+            visible: AppBridge.bookmark-bar-visible;
+            height: AppBridge.bookmark-bar-visible ? Metrics.row-height : 0px;
+            pane-index: root.pane-index;
+            data: root.data;
+            // Address-icon drag coordinates are tracked in PaneContent space;
+            // translate them into BookmarkBar space so the chips can hit-test
+            // them exactly like an internal bookmark drag.
+            external-dragging: self.visible
+                && (root.address-dragging || AppBridge.native-bookmark-dragging);
+            external-drag-x: root.address-dragging
+                ? root.address-drag-x + root.absolute-position.x - self.absolute-position.x
+                : AppBridge.native-drag-x * 1px - self.absolute-position.x;
+            external-drag-y: root.address-dragging
+                ? root.address-drag-y + root.absolute-position.y - self.absolute-position.y
+                : AppBridge.native-drag-y * 1px - self.absolute-position.y;
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            padding: 0px;
+            spacing: 0px;
+            sidebar := Sidebar {
+                width: root.data.sidebar.visible ? root.sidebar-width : 0px;
+                pane-index: root.pane-index;
+                data: root.data.sidebar;
+            }
+            if !root.data.sidebar.visible: Rectangle {
+                width: 24px;
+                background: Pal.sidebar-bg;
+                border-width: Metrics.border-width;
+                border-color: Pal.border;
+                show-sidebar := Rectangle {
+                    y: parent.height - Metrics.row-height;
+                    width: parent.width;
+                    height: Metrics.row-height;
+                    background: show-hit.pressed ? Pal.surface-sunken
+                        : show-hit.has-hover ? Pal.row-hover : Pal.toolbar-bg;
+                    Path {
+                        x: (parent.width - 16px) / 2;
+                        y: (parent.height - 16px) / 2;
+                        width: 16px; height: 16px;
+                        viewbox-x: 0; viewbox-y: 0;
+                        viewbox-width: 16; viewbox-height: 16;
+                        commands: "M 3 3 L 8 8 L 3 13 M 8 3 L 13 8 L 8 13";
+                        stroke: show-hit.pressed ? Pal.accent-line : Pal.text-secondary;
+                        stroke-width: Metrics.border-width;
+                        stroke-line-cap: round;
+                        stroke-line-join: round;
+                        fill: Pal.clear;
+                    }
+                    show-hit := TouchArea {
+                        mouse-cursor: pointer;
+                        accessible-role: AccessibleRole.button;
+                        accessible-label: Tr.get("sidebar.show");
+                        clicked => { AppBridge.sidebar-visible(root.pane-index, true); }
+                    }
+                }
+            }
+            splitter := Rectangle {
+                visible: root.data.sidebar.visible;
+                width: root.data.sidebar.visible ? Metrics.border-width : 0px;
+                background: split-hit.pressed || split-hit.has-hover
+                    ? Pal.border-strong : Pal.border;
+                property <length> drag-origin-x;
+                property <length> drag-origin-width;
+                split-hit := TouchArea {
+                    x: -3px;
+                    width: 7px;
+                    mouse-cursor: col-resize;
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down
+                            && ev.button == PointerEventButton.left) {
+                            splitter.drag-origin-x = self.absolute-position.x + self.mouse-x;
+                            splitter.drag-origin-width = root.sidebar-width;
+                        }
+                    }
+                    moved => {
+                        if (self.pressed) {
+                            let pointer-x = self.absolute-position.x + self.mouse-x;
+                            let proposed = Math.min(root.width * 0.6,
+                                Math.max(120px, splitter.drag-origin-width
+                                    + pointer-x - splitter.drag-origin-x));
+                            AppBridge.sidebar-resize(root.pane-index, proposed / 1px);
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 0px;
+            tabs := TabBar { pane-index: root.pane-index; data: root.data; }
+            file-list := FileList {
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+                pane-index: root.pane-index;
+                data: root.data;
+            }
+            status := Rectangle {
+                height: Metrics.status-height;
+                background: Pal.toolbar-bg;
+                Rectangle {
+                    y: 0px;
+                    width: 100%;
+                    height: Metrics.border-width;
+                    background: Pal.border;
+                }
+                Text {
+                    x: 9px;
+                    width: parent.width - 18px;
+                    height: 100%;
+                    text: root.data.status;
+                    color: Pal.text-secondary;
+                    font-size: Metrics.font-size;
+                    font-family: Metrics.font-family;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        }
+    }
+
+    // Whole-bar highlight only when no individual chip claims the drop.
+    if bookmarks.external-dragging && bookmarks.external-drop-valid
+        && (AppBridge.native-bookmark-dragging
+            ? AppBridge.native-drop-pane == root.pane-index
+                && AppBridge.native-bookmark-target == ""
+                && AppBridge.native-bookmark-parent == ""
+            : bookmarks.external-drop-target == "" && bookmarks.external-drop-parent == ""): Rectangle {
+        z: 490;
+        x: bookmarks.x + 1px;
+        y: bookmarks.y + 1px;
+        width: bookmarks.width - 2px;
+        height: bookmarks.height - 2px;
+        border-width: Metrics.border-width;
+        border-color: Pal.accent-line;
+        background: Pal.accent.transparentize(0.88);
+    }
+
+    if root.address-dragging: Rectangle {
+        z: 500;
+        x: root.address-drag-x + self.width + 24px <= root.width
+            ? root.address-drag-x + 24px : root.address-drag-x - self.width - 24px;
+        y: root.address-drag-y + self.height + 18px <= root.height
+            ? root.address-drag-y + 18px : root.address-drag-y - self.height - 18px;
+        width: Math.min(240px, drag-label.preferred-width + 42px);
+        height: 30px;
+        border-radius: Metrics.radius;
+        border-width: Metrics.border-width;
+        border-color: Pal.border-strong;
+        background: Pal.surface;
+        opacity: AppBridge.ghost-opacity;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Pal.shadow;
+        Image {
+            x: 6px; y: 6px; width: 18px; height: 18px;
+            source: AppBridge.item-icon(root.data.address, AppBridge.icon-revision);
+            image-fit: contain;
+        }
+        drag-label := Text {
+            x: 29px; width: parent.width - 36px; height: 100%;
+            text: root.data.address;
+            color: Pal.text-primary; font-size: Metrics.font-size;
+            font-family: address.font-family; vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if AppBridge.native-bookmark-dragging && !AppBridge.native-drag-ghost-visible
+        && AppBridge.native-source-label != ""
+        && AppBridge.native-drag-x * 1px >= root.absolute-position.x
+        && AppBridge.native-drag-x * 1px < root.absolute-position.x + root.width
+        && AppBridge.native-drag-y * 1px >= root.absolute-position.y
+        && AppBridge.native-drag-y * 1px < root.absolute-position.y + root.height: Rectangle {
+        z: 550;
+        x: AppBridge.native-drag-x * 1px - root.absolute-position.x + 24px;
+        y: AppBridge.native-drag-y * 1px - root.absolute-position.y + 18px;
+        width: Math.min(240px, source-label.preferred-width + 42px);
+        height: 30px;
+        background: Pal.surface;
+        opacity: AppBridge.ghost-opacity;
+        border-width: Metrics.border-width;
+        border-color: Pal.border;
+        border-radius: Metrics.radius;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Pal.shadow;
+        Image { x: 6px; y: 6px; width: 18px; height: 18px; source: AppBridge.item-icon(AppBridge.native-source-path, AppBridge.icon-revision); image-fit: contain; }
+        source-label := Text {
+            x: 29px; width: parent.width - 36px; height: 100%;
+            text: AppBridge.native-source-label;
+            color: Pal.text-primary; font-size: Metrics.font-size; font-family: Metrics.font-family;
+            vertical-alignment: center; overflow: elide;
+        }
+    }
+
+    // Draw outside TabBar's scroll clip so the offset ghost remains visible.
+    if tabs.drag-active: Rectangle {
+        z: 600;
+        property <length> pointer-x: tabs.absolute-position.x - root.absolute-position.x + tabs.drag-local-x;
+        property <length> pointer-y: tabs.absolute-position.y - root.absolute-position.y + tabs.drag-local-y;
+        x: self.pointer-x + self.width + 24px <= root.width
+            ? self.pointer-x + 24px : self.pointer-x - self.width - 24px;
+        y: self.pointer-y + self.height + 18px <= root.height
+            ? self.pointer-y + 18px : self.pointer-y - self.height - 18px;
+        width: tabs.drag-width;
+        height: Metrics.row-height;
+        border-top-left-radius: Metrics.radius;
+        border-top-right-radius: Metrics.radius;
+        border-width: Metrics.border-width;
+        border-color: Pal.accent-line;
+        background: Pal.surface;
+        opacity: AppBridge.ghost-opacity;
+        Text {
+            x: 10px; width: parent.width - 20px; height: 100%;
+            text: tabs.drag-text;
+            color: Pal.text-primary; font-size: Metrics.font-size;
+            font-family: Metrics.font-family; font-weight: 600;
+            vertical-alignment: center; overflow: elide;
+        }
+    }
+
+    // Use one ghost; a second translucent layer would make it appear opaque.
+    if bookmarks.drag-active && !AppBridge.native-drag-ghost-visible: Rectangle {
+        z: 600;
+        x: bookmarks.x + bookmarks.drag-local-x + 24px;
+        y: bookmarks.y + bookmarks.drag-local-y + 18px;
+        width: Math.min(220px, Math.max(48px, bookmarks.drag-width));
+        height: Metrics.row-height - 4px;
+        border-width: Metrics.border-width;
+        border-color: Pal.accent-line;
+        border-radius: Metrics.radius / 2;
+        background: Pal.surface;
+        opacity: AppBridge.ghost-opacity;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Pal.shadow;
+        Text {
+            x: 10px;
+            width: parent.width - 20px;
+            height: 100%;
+            text: bookmarks.drag-text;
+            color: Pal.text-primary;
+            font-size: Metrics.font-size;
+            font-family: Metrics.font-family;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    bookmark-name-tip := BookmarkNameTip {
+        z: 700;
+        visible: bookmarks.name-tip-visible;
+        text: bookmarks.name-tip-text;
+        available-width: Math.min(480px, root.width - 16px);
+        x: Math.max(8px, Math.min(root.width - self.width - 8px,
+            bookmarks.absolute-position.x - root.absolute-position.x + bookmarks.name-tip-x));
+        y: Math.max(8px, Math.min(root.height - self.height - 8px,
+            bookmarks.absolute-position.y - root.absolute-position.y + bookmarks.name-tip-y));
+    }
+
+}
