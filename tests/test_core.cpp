@@ -34,8 +34,16 @@ void test_paths()
     const auto trailing = pbfiler::path::from_utf8("C:/Example/Child/");
     check(pbfiler::path::parent_or_self(trailing) == pbfiler::path::normalize("C:/Example"),
         "up from a trailing separator stayed in the same directory");
+    const auto watched = pbfiler::path::directory_key(trailing);
+    check(pbfiler::path::equivalent_lexical((trailing / "extracted.txt").parent_path(), watched),
+          "direct folder notifications with a trailing separator became subtree changes");
+    check((trailing / "folder" / "nested.txt").lexically_relative(watched) == std::filesystem::path("folder/nested.txt"),
+          "nested notifications lost their parent");
     check(pbfiler::path::display_name(trailing) == "Child", "trailing separator hid the tab name");
 #if defined(_WIN32)
+    check(pbfiler::path::directory_key("C:/") == pbfiler::path::normalize("C:/"), "watch lost drive root");
+    check(pbfiler::path::directory_key(LR"(\\server\share\)") == pbfiler::path::normalize(LR"(\\server\share)"),
+          "watch did not normalize a UNC share");
     check(pbfiler::path::parent_or_self("C:/") == pbfiler::path::normalize("C:/"),
         "drive root changed when trimming a separator");
     check(pbfiler::path::parent_or_self(LR"(\\server\share\Child\)")
@@ -470,6 +478,8 @@ void test_settings()
     settings.hide_tab_pin = true;
     settings.prevent_duplicate_tabs = true;
     settings.name_sort_mode = "natural";
+    check(settings.reset_address_on_blur, "address reset should default on");
+    settings.reset_address_on_blur = false;
     settings.new_item_position = "bottom";
     settings.editor_command = "editor --goto {file}:{line}:{column}";
     settings.panes = {{{{"C:/", "*.txt"}}, 0}};
@@ -511,6 +521,7 @@ void test_settings()
         && loaded.macro_menu_overrides[1].shortcut == ""
         && !loaded.macro_menu_overrides[2].shortcut,
         "macro bindings/icons or disabled-vs-metadata shortcut state did not round-trip");
+    check(!loaded.reset_address_on_blur, "address blur setting did not round-trip");
     check(loaded.name_sort_mode == "natural" && loaded.new_item_position == "bottom", "sorting settings did not round-trip");
     check(loaded.font_size == 13.0f, "font size was not clamped to 13px");
     check(loaded.ghost_opacity == 43 && loaded.scroll_speed == 175,

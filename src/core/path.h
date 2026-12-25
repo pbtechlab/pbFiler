@@ -17,6 +17,8 @@ std::filesystem::path for_shell(const std::filesystem::path &value);
 #else
 inline const std::filesystem::path &for_io(const std::filesystem::path &value) { return value; }
 #endif
+// Strip trailing separators without turning a drive root into a drive-relative path.
+std::filesystem::path directory_key(const std::filesystem::path &value);
 std::filesystem::path parent_or_self(const std::filesystem::path &value);
 std::string display_name(const std::filesystem::path &value);
 std::filesystem::path comparison_name(const std::filesystem::path &name);

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(pbFiler VERSION 0.1.50 LANGUAGES C CXX)
+project(pbFiler VERSION 0.1.51 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)

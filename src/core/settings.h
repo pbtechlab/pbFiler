@@ -78,6 +78,7 @@ struct Settings {
     int pane_count = 1;
     bool bookmark_bar_visible = true;
     bool drive_bar_visible = true;
+    bool reset_address_on_blur = true;
     bool show_hidden_files = true;
     bool show_file_extensions = true;
     FolderSizeOptions local_folder_sizes;

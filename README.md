@@ -8,6 +8,12 @@ Builds target **Windows 11 x64** and **macOS 13+ on Apple Silicon (arm64)**. See
 
 [日本語 README](README.ja.md)
 
+Version 0.1.51
+
+- Folder listings now update after extraction, copying, renaming and deletion even when the folder path ends in a separator.
+- Leaving the address bar without pressing Enter restores the current path by default. Turn off **Reset address on focus loss** in General settings to keep your edits.
+- **Macro → Manage Macros** now shows the selected macro’s full file path and a Copy button.
+
 Version 0.1.50
 
 Startup update checks are now off by default. Existing preferences are preserved. To enable checks, open Settings → Program → Check for updates on startup.
@@ -70,11 +76,12 @@ Version 0.1.29 added non-blocking startup update checks through the pbTechLab re
 
 ### Panes, tabs, and navigation
 
-- **Editable address bar.** The first click into an unfocused address selects the complete path; further clicks place the caret normally. Folder navigation and tab changes update the displayed path after editing. Reload/F5 discards an unsubmitted path and restores the current location, including while the editor has focus. Hold Shift while hovering the address to show individually outlined folder buttons, with the current folder filled and bold; releasing Shift restores the text editor. Long breadcrumb paths can scroll horizontally.
+- **Editable address bar.** The first click into an unfocused address selects the complete path; further clicks place the caret normally. Folder navigation and tab changes update the displayed path after editing. By default, leaving the field without pressing Enter restores the current path. Turn off **Reset address on focus loss** in General settings to keep the draft. Reload/F5 discards an unsubmitted path and restores the current location, including while the editor has focus. Hold Shift while hovering the address to show individually outlined folder buttons, with the current folder filled and bold; releasing Shift restores the text editor. Long breadcrumb paths can scroll horizontally.
 - **Responsive folder access.** Folder-type checks, sidebar tree enumeration, and Windows Shell location resolution run in the background. Replacing a scan or directory watch does not wait for an old filesystem call to finish; late results cannot replace the current view. Escape cancels a pending address lookup. Saved tabs retain temporarily unavailable folder paths and report access errors after the window opens.
 - **Keyboard confirmation.** Confirmation dialogs accept Enter for OK and Escape to cancel. Input dialogs focus and select their initial text; Enter moves to the next field when present and otherwise confirms.
 
 - **One to four file panes.** A single setting switches the normal fixed layout between one full pane, two side-by-side panes, a three-pane left-plus-right-stack arrangement, and a four-pane 2×2 grid. Every pane keeps its own tabs, history, selection, filter, sort order, and sidebar.
+- **Macro → Manage Macros.** Select a macro to view its file path. Copy places the entire path on the clipboard.
 - **Standard menu bar.** File, Edit, View, Macro, Tools, and Help menus collect file operations, navigation, pane-count switching, macro management, searches, settings, and About. Windows uses a native window menu and macOS places the same structure in the system menu bar.
 - **Up to 255 tabs per pane.** Each tab owns its folder, back/forward history, filter, sort, selection, scan result, pin state, and color. Tabs wrap into multiple rows; two rows remain visible and further rows scroll. Pinned tabs cannot be closed accidentally and stay grouped before ordinary tabs. Saved sessions restore tab paths, filters, pin/color state, order, and the active tab.
 - **Tab button placement.** Settings → Tabs can swap the pin and close buttons or hide the pin button. Hidden pins retain their state; show the button again to change it. Both settings are saved.
@@ -209,7 +216,7 @@ ctest --test-dir build -C Release --output-on-failure
 cmake --build build --config Release --target package
 ```
 
-The runnable tree is `build/bin/Release/`. `tools/package_windows.ps1` creates `build/dist/pbFiler-0.1.50-win-x64-setup.exe`; the CPack package target also supports a portable ZIP. Mac packaging creates a signed PKG for Applications. See [packaging instructions](docs/build.md#package).
+The runnable tree is `build/bin/Release/`. `tools/package_windows.ps1` creates `build/dist/pbFiler-0.1.51-win-x64-setup.exe`; the CPack package target also supports a portable ZIP. Mac packaging creates a signed PKG for Applications. See [packaging instructions](docs/build.md#package).
 
 ## Portable layout
 

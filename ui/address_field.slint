@@ -16,6 +16,7 @@ export component AddressField inherits Rectangle {
     property <bool> editing: field.has-focus;
     changed editing => {
         if root.editing { AppBridge.set-active-pane(root.pane-index); }
+        else if root.data.reset-address-on-blur { field.text = root.data.address; }
     }
     height: 30px;
 

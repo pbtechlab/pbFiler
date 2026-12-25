@@ -195,20 +195,24 @@ std::filesystem::path for_shell(const std::filesystem::path &value)
 }
 #endif
 
-std::filesystem::path parent_or_self(const std::filesystem::path &value)
+std::filesystem::path directory_key(const std::filesystem::path &value)
 {
     auto normalized = normalize(value);
     while (normalized.has_relative_path() && normalized.filename().empty())
         normalized = normalized.parent_path();
+    return normalized;
+}
+
+std::filesystem::path parent_or_self(const std::filesystem::path &value)
+{
+    const auto normalized = directory_key(value);
     const auto parent = normalized.parent_path();
     return parent.empty() ? normalized : parent;
 }
 
 std::string display_name(const std::filesystem::path &value)
 {
-    auto normalized = normalize(value);
-    while (normalized.has_relative_path() && normalized.filename().empty())
-        normalized = normalized.parent_path();
+    const auto normalized = directory_key(value);
     const auto name = normalized.filename();
     return to_utf8(name.empty() ? normalized : name);
 }

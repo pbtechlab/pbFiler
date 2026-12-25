@@ -46,6 +46,7 @@ Settings parse_settings(const json &root)
     result.pane_count = std::clamp(root.value("paneCount", 1), 1, 4);
     result.bookmark_bar_visible = root.value("bookmarkBarVisible", true);
     result.drive_bar_visible = root.value("driveBarVisible", true);
+    result.reset_address_on_blur = root.value("resetAddressOnBlur", true);
     result.show_hidden_files = root.value("showHiddenFiles", true);
     result.show_file_extensions = root.value("showFileExtensions", true);
     const auto read_size_options = [&](const char *key, FolderSizeOptions &options) {
@@ -234,6 +235,7 @@ json serialize_settings(const Settings &settings)
         {"paneCount", std::clamp(settings.pane_count, 1, 4)},
         {"bookmarkBarVisible", settings.bookmark_bar_visible},
         {"driveBarVisible", settings.drive_bar_visible},
+        {"resetAddressOnBlur", settings.reset_address_on_blur},
         {"showHiddenFiles", settings.show_hidden_files},
         {"showFileExtensions", settings.show_file_extensions},
         {"localFolderSizes", {{"delayMs", settings.local_folder_sizes.delay_ms},

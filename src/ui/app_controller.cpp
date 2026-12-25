@@ -6274,6 +6274,7 @@ private:
         data.index = pane;
         data.address = path::to_utf8(tab->directory);
         data.address_tab_id = std::to_string(tab->id);
+        data.reset_address_on_blur = settings_.reset_address_on_blur;
         data.address_reset_token = address_reset_tokens_[pane];
 #if defined(_WIN32)
         if (path::equivalent_lexical(tab->directory, L"shell:MyComputerFolder"))
@@ -6735,7 +6736,9 @@ private:
         const auto alive = bookmark_async_alive_;
         const auto icon_cache = file_type_icon_cache_;
         const auto dispatch_mutex = bookmark_async_dispatch_mutex_;
-        const auto root = tab.directory;
+        // Notifications name children without the parent's trailing separator.
+        // Use the same root for subscription, direct-child tests and subtree keys.
+        const auto root = path::directory_key(tab.directory);
         const auto watch_dispatch = std::make_shared<WatchDispatch>();
         if (recursive) options.on_ready = [this, alive, dispatch_mutex, pane, watch_dispatch](auto identity) {
             {
@@ -6754,7 +6757,7 @@ private:
                 }
             });
         };
-        const auto generation = watchers_[pane]->watch(tab.directory, options,
+        const auto generation = watchers_[pane]->watch(root, options,
             [this, pane, alive, icon_cache, dispatch_mutex, root, watch_dispatch](
                 FsWatchGeneration generation, std::vector<FsChange> changes) {
                 if (changes.empty() || !alive->load()) return;
@@ -9337,6 +9340,17 @@ private:
         duplicate_tabs.category = "tabs";
         rows.push_back(std::move(duplicate_tabs));
 
+        SettingRow address_reset{};
+        address_reset.id = "reset-address-on-blur";
+        address_reset.label = i18n_.text("settings.reset_address_on_blur");
+        address_reset.description = i18n_.text("settings.reset_address_on_blur_help");
+        address_reset.value = draft.reset_address_on_blur ? "true" : "false";
+        address_reset.value_label = i18n_.text(draft.reset_address_on_blur
+            ? "settings.value.true" : "settings.value.false");
+        address_reset.kind = "bool";
+        address_reset.category = "general";
+        rows.push_back(std::move(address_reset));
+
         SettingRow hidden_files{};
         hidden_files.id = "show-hidden-files";
         hidden_files.label = i18n_.text("folder_options.hidden");
@@ -10072,6 +10086,8 @@ private:
             draft.editor_command = value;
         } else if (id == "python-runtime") {
             draft.python_runtime = value;
+        } else if (id == "reset-address-on-blur") {
+            draft.reset_address_on_blur = value == "true";
         } else if (id == "show-hidden-files") {
             draft.show_hidden_files = value == "true";
         } else if (id == "folder-size-local-delay" || id == "folder-size-network-delay") {

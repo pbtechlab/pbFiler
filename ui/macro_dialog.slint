@@ -407,6 +407,11 @@ component MacroMenuPanel inherits Rectangle {
 }
 
 export component MacroDialog inherits Window {
+    property <int> tree-index: AppBridge.macro-menu-tree-selected;
+    property <int> file-index: root.tree-index >= 0 && root.tree-index < AppBridge.macro-menu-tree-rows.length
+        ? AppBridge.macro-menu-tree-rows[root.tree-index].macro-index : -1;
+    property <string> file-path: root.file-index >= 0 && root.file-index < AppBridge.macros.length
+        ? AppBridge.macros[root.file-index].path : "";
     property <bool> use-dark-scheme: AppBridge.dark-theme;
     init => {
         Palette.color-scheme = root.use-dark-scheme ? ColorScheme.dark : ColorScheme.light;
@@ -452,6 +457,40 @@ export component MacroDialog inherits Window {
             MacroMenuPanel {
                 horizontal-stretch: 1;
                 vertical-stretch: 1;
+            }
+
+            HorizontalLayout {
+                spacing: Metrics.spacing;
+                height: 30px;
+                Text {
+                    text: Tr.get("macro.file_path");
+                    color: Pal.text-secondary;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: Pal.input-bg;
+                    border-radius: Metrics.radius;
+                    border-width: Metrics.border-width;
+                    border-color: source-path.has-focus ? Pal.accent-line : Pal.border;
+                    clip: true;
+                    source-path := TextInput {
+                        x: 8px; width: parent.width - 16px; height: parent.height;
+                        text: root.file-path;
+                        read-only: true;
+                        single-line: true;
+                        color: Pal.text-primary;
+                        selection-background-color: Pal.accent;
+                        selection-foreground-color: Pal.selected-text;
+                        vertical-alignment: center;
+                        accessible-label: Tr.get("macro.file_path");
+                    }
+                }
+                ToolButton {
+                    label: Tr.get("action.copy");
+                    enabled: root.file-path != "";
+                    clicked => { source-path.focus(); source-path.select-all(); source-path.copy(); }
+                }
             }
 
             Text {
