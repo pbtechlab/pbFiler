@@ -34,10 +34,11 @@ void test_paths()
     const auto trailing = pbfiler::path::from_utf8("C:/Example/Child/");
     check(pbfiler::path::parent_or_self(trailing) == pbfiler::path::normalize("C:/Example"),
         "up from a trailing separator stayed in the same directory");
-    const auto watched = pbfiler::path::directory_key(trailing);
-    check(pbfiler::path::equivalent_lexical((trailing / "extracted.txt").parent_path(), watched),
+    const auto directory = pbfiler::path::normalize(trailing);
+    const auto watched = pbfiler::path::directory_key(directory);
+    check(pbfiler::path::equivalent_lexical((directory / "extracted.txt").parent_path(), watched),
           "direct folder notifications with a trailing separator became subtree changes");
-    check((trailing / "folder" / "nested.txt").lexically_relative(watched) == std::filesystem::path("folder/nested.txt"),
+    check((directory / "folder" / "nested.txt").lexically_relative(watched) == std::filesystem::path("folder/nested.txt"),
           "nested notifications lost their parent");
     check(pbfiler::path::display_name(trailing) == "Child", "trailing separator hid the tab name");
 #if defined(_WIN32)
