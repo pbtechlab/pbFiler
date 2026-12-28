@@ -245,9 +245,8 @@ void apply_native_window_theme(void *native_window, bool dark) noexcept;
 // native_window is HWND on Windows and NSView on macOS.
 void center_window_on_primary_display(void *native_window) noexcept;
 
-#if defined(__APPLE__)
-// macOS専用: Finderのコンテキストメニューは公開APIで表示できないため、
-// pbFiler独自の項目を NSMenu でマウス位置にポップアップ表示する。
+#if defined(__APPLE__) || defined(_WIN32)
+// Popup commands use positive IDs. Separators have no command.
 struct PopupMenuItem {
     int id = 0;
     std::string label;

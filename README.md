@@ -8,6 +8,10 @@ Builds target **Windows 11 x64** and **macOS 13+ on Apple Silicon (arm64)**. See
 
 [日本語 README](README.ja.md)
 
+Version 0.1.52
+
+Right-clicking selected text while renaming a file or folder now opens the editing menu without committing the name. Use Undo, Redo, Cut, Copy, Paste or Select All. Press Esc to dismiss the menu and continue editing.
+
 Version 0.1.51
 
 - Folder listings now update after extraction, copying, renaming and deletion even when the folder path ends in a separator.
@@ -216,7 +220,7 @@ ctest --test-dir build -C Release --output-on-failure
 cmake --build build --config Release --target package
 ```
 
-The runnable tree is `build/bin/Release/`. `tools/package_windows.ps1` creates `build/dist/pbFiler-0.1.51-win-x64-setup.exe`; the CPack package target also supports a portable ZIP. Mac packaging creates a signed PKG for Applications. See [packaging instructions](docs/build.md#package).
+The runnable tree is `build/bin/Release/`. `tools/package_windows.ps1` creates `build/dist/pbFiler-0.1.52-win-x64-setup.exe`; the CPack package target also supports a portable ZIP. Mac packaging creates a signed PKG for Applications. See [packaging instructions](docs/build.md#package).
 
 ## Portable layout
 

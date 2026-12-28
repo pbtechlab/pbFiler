@@ -431,6 +431,7 @@ export global AppBridge {
     callback rename-click-cancel();
     callback file-viewport(int, string, float, float);
     callback rename-edited(int, int, string);
+    callback rename-edit-menu() -> string;
     callback rename-submit(int, int, string) -> bool;
     callback rename-cancel(int, int);
     callback marquee-begin(int, bool);

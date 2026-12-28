@@ -25,7 +25,16 @@ public:
 };
 
 HeadlessWindow *headless;
+std::string clipboard;
 class HeadlessPlatform : public slint::platform::Platform {
+    void set_clipboard_text(const slint::SharedString &text, Clipboard) override
+    {
+        clipboard = std::string(text);
+    }
+    std::optional<slint::SharedString> clipboard_text(Clipboard) override
+    {
+        return slint::SharedString(clipboard);
+    }
     std::unique_ptr<slint::platform::WindowAdapter> create_window_adapter() override
     {
         auto result = std::make_unique<HeadlessWindow>();
@@ -452,12 +461,49 @@ int main(int argc, char **argv)
         pane.rename_token = 1;
         ui->set_pane(pane);
         pump();
+        int row_menus = 0, edit_menus = 0;
+        std::string command;
+        bridge.on_row_context([&](int, int, bool) { ++row_menus; });
+        bridge.on_rename_edit_menu([&] {
+            ++edit_menus;
+            return slint::SharedString(command);
+        });
+        const auto edit_menu = [&](std::string action, float y) {
+            command = std::move(action);
+            const auto previous = edit_menus;
+            const slint::LogicalPosition pos({50, y});
+            window.dispatch_pointer_move_event(pos);
+            window.dispatch_pointer_press_event(pos, slint::PointerEventButton::Right);
+            pump();
+            window.dispatch_pointer_release_event(pos, slint::PointerEventButton::Right);
+            pump();
+            check(submitted.empty(), "right click submitted the inline rename");
+            check(row_menus == 0 && edit_menus == previous + 1, "wrong menu during rename");
+        };
+        edit_menu("", 78);
+        edit_menu("action.copy", 78);
+        check(clipboard == "Source file", "copy lost the selected filename stem");
         window.dispatch_key_press_event("Renamed");
         window.dispatch_key_release_event("Renamed");
         window.dispatch_key_press_event(slint::platform::key_codes::Return);
         window.dispatch_key_release_event(slint::platform::key_codes::Return);
         pump();
         check(submitted == "Renamed.txt", "inline rename did not focus/select the filename stem");
+        submitted.clear();
+        pane.rename_row = 0;
+        pane.rename_name = "Target folder";
+        pane.rename_select_length = 13;
+        ++pane.rename_token;
+        ui->set_pane(pane);
+        pump();
+        edit_menu("action.cut", 46);
+        check(clipboard == "Target folder", "cut lost the selected folder name");
+        clipboard = "New folder";
+        edit_menu("action.paste", 46);
+        window.dispatch_key_press_event(slint::platform::key_codes::Return);
+        window.dispatch_key_release_event(slint::platform::key_codes::Return);
+        pump();
+        check(submitted == "New folder", "paste did not stay in the folder editor");
         pane.rename_row = -1;
         ui->set_pane(pane);
         pump();

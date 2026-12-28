@@ -6,6 +6,10 @@ pbFiler は C++20 と Slint で作られた、高速でキーボード操作を�
 
 [English README](README.md)
 
+0.1.52 の変更点
+
+ファイルやフォルダーの名前を編集中に、選択した文字を右クリックしても名前が確定しなくなりました。選択を保ったまま、元に戻す・やり直し・切り取り・コピー・貼り付け・すべて選択を使えます。Esc でメニューを閉じて編集を続けられます。
+
 0.1.51 の変更点
 
 - パスの末尾に区切り文字があるフォルダーで、解凍・コピー・名前変更・削除などの結果が一覧に反映されない問題を修正しました。
@@ -218,7 +222,7 @@ ctest --test-dir build -C Release --output-on-failure
 cmake --build build --config Release --target package
 ```
 
-実行可能なツリーは `build/bin/Release/` です。`tools/package_windows.ps1` は `build/dist/pbFiler-0.1.51-win-x64-setup.exe` を作成し、CPackではポータブルZIPも作れます。Macはアプリケーションへインストールする署名付きPKGを作成します。[配布手順](docs/build.md#package)を参照してください。
+実行可能なツリーは `build/bin/Release/` です。`tools/package_windows.ps1` は `build/dist/pbFiler-0.1.52-win-x64-setup.exe` を作成し、CPackではポータブルZIPも作れます。Macはアプリケーションへインストールする署名付きPKGを作成します。[配布手順](docs/build.md#package)を参照してください。
 
 ## ポータブル配置
 

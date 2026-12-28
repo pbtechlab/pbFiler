@@ -38,6 +38,37 @@ component InlineRename inherits Rectangle {
             if !root.finishing { input.focus(); }
         }
     }
+    // TextInput handles left-button selection. Catch secondary clicks here
+    // before the file row underneath can take focus and commit the edit.
+    TouchArea {
+        width: 100%; height: 100%;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.right {
+                show-menu.running = true;
+            }
+        }
+    }
+    // Enter the native menu loop only after Slint releases its pointer grab.
+    property <bool> menu-open;
+    show-menu := Timer {
+        running: false;
+        interval: 1ms;
+        triggered => {
+            self.running = false;
+            if root.armed && !root.finishing && input.has-focus {
+                root.menu-open = true;
+                let command = AppBridge.rename-edit-menu();
+                input.focus();
+                if command == "action.undo" { input.undo(); }
+                else if command == "action.redo" { input.redo(); }
+                else if command == "action.cut" { input.cut(); }
+                else if command == "action.copy" { input.copy(); }
+                else if command == "action.paste" { input.paste(); }
+                else if command == "action.select_all" { input.select-all(); }
+                root.menu-open = false;
+            }
+        }
+    }
     input := TextInput {
         x: 3px; width: Math.max(parent.width - 6px, self.preferred-width);
         height: 100%; single-line: true;
@@ -58,7 +89,7 @@ component InlineRename inherits Rectangle {
             reject
         }
         changed has-focus => {
-            if root.armed && !self.has-focus && !root.finishing { root.finish(); }
+            if root.armed && !self.has-focus && !root.menu-open && !root.finishing { root.finish(); }
         }
         cursor-position-changed(pos) => {
             if pos.x + self.x < 3px { self.x = 3px - pos.x; }

@@ -2010,6 +2010,29 @@ private:
                 pointer_identity_[pane] = std::string(identity);
             }
         });
+        app_bridge.on_rename_edit_menu([this]() -> slint::SharedString {
+#if defined(_WIN32) || defined(__APPLE__)
+            if (!app_ || inline_rename_pane_ < 0) return {};
+            const auto token = inline_rename_token_;
+            constexpr const char *actions[] = {"action.undo", "action.redo", nullptr,
+                "action.cut", "action.copy", "action.paste", nullptr, "action.select_all"};
+            std::vector<platform::PopupMenuItem> items;
+            for (const auto *key : actions) {
+                if (key) items.push_back({static_cast<int>(items.size()) + 1, i18n_.text(key)});
+                else items.push_back({0, {}, false, true});
+            }
+#if defined(_WIN32)
+            auto *owner = (*app_)->window().win32_hwnd();
+#else
+            auto *owner = appkit_view();
+#endif
+            const int id = platform::show_popup_menu(owner, items);
+            if (inline_rename_token_ == token && inline_rename_pane_ >= 0
+                && id > 0 && id <= static_cast<int>(std::size(actions)) && actions[id - 1])
+                return slint::SharedString(actions[id - 1]);
+#endif
+            return {};
+        });
         app_bridge.on_rename_edited([this](int pane, int token, slint::SharedString value) {
             if (inline_rename_pane_ == pane && inline_rename_token_ == token
                 && !inline_rename_submitted_) inline_rename_draft_ = std::string(value);

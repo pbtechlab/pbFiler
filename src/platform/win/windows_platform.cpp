@@ -2334,6 +2334,38 @@ bool system_uses_dark_theme()
     return value == 0;
 }
 
+int show_popup_menu(void *native_window, const std::vector<PopupMenuItem> &items) noexcept
+{
+    const auto owner = static_cast<HWND>(native_window);
+    POINT point{};
+    if (!owner || items.empty()) return -1;
+    if (!GetCursorPos(&point)) {
+        const auto pos = GetMessagePos();
+        point = {static_cast<short>(LOWORD(pos)), static_cast<short>(HIWORD(pos))};
+    }
+    const auto menu = CreatePopupMenu();
+    if (!menu) return -1;
+    int result = -1;
+    try {
+        for (const auto &item : items) {
+            const auto label = path::from_utf8(item.label);
+            const auto flags = item.separator ? MF_SEPARATOR
+                : MF_STRING | (item.enabled ? MF_ENABLED : MF_GRAYED);
+            if (!AppendMenuW(menu, flags, item.id, label.c_str())) {
+                DestroyMenu(menu);
+                return -1;
+            }
+        }
+        const auto command = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                                               point.x, point.y, owner, nullptr);
+        if (command) result = command;
+    } catch (...) {
+        // Failure to construct a native menu leaves the edit in progress.
+    }
+    DestroyMenu(menu);
+    return result;
+}
+
 void apply_native_window_theme(void *native_window, bool dark) noexcept
 {
     const auto window = static_cast<HWND>(native_window);
